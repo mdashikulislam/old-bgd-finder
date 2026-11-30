@@ -128,7 +128,7 @@ input { font: inherit; color: inherit; }
 .container {
   position: relative;
   z-index: 1;
-  max-width: 1240px;
+  width: 100%; /* fluid: use the full window width */
   margin: 0 auto;
   padding: 28px 32px 80px;
 }
@@ -362,7 +362,7 @@ input { font: inherit; color: inherit; }
 .results-list { display: flex; flex-direction: column; gap: 14px; }
 .result {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   overflow: hidden;
   animation: rise 0.3s ease both;
 }
@@ -393,10 +393,25 @@ input { font: inherit; color: inherit; }
   border-radius: 6px;
   margin-bottom: 4px;
 }
-.fields { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12.5px; margin: 0; }
-.fields dt { color: var(--muted); font-weight: 500; }
-.fields dd { margin: 0; font-weight: 600; word-break: break-word; }
-.fields dd.mono { font-family: var(--mono); font-weight: 500; font-size: 12px; }
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.kv { position: relative; padding: 8px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); min-width: 0; }
+/* Copy / edit buttons appear on hover (or keyboard focus) over a box that has a value. */
+.kv-actions { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.kv:hover .kv-actions, .kv:focus-within .kv-actions { opacity: 1; }
+.kv-btn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text-2); cursor: pointer; }
+.kv-btn:hover { color: var(--primary); border-color: var(--primary); }
+.kv-btn.done { color: var(--green); border-color: var(--green); }
+.kv-btn svg { width: 13px; height: 13px; }
+.kv-label { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.kv-label svg { width: 11px; height: 11px; flex: none; }
+.kv-value { font-weight: 650; font-size: 13px; margin-top: 2px; word-break: break-word; }
+.kv-value.mono { font-family: var(--mono); font-weight: 500; font-size: 12.5px; }
+.kv.empty .kv-value { color: var(--muted); font-weight: 400; }
+.kv.same .kv-label { color: var(--green); }
+.kv.reason { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: var(--primary-soft); }
+.kv.reason .kv-label { color: var(--primary); }
+.kv.diff { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.kv.diff .kv-label, .kv.diff .kv-value { color: var(--red); }
 .file-row {
   display: flex;
   flex-direction: column;
@@ -443,8 +458,8 @@ input { font: inherit; color: inherit; }
 .mini-btn svg { width: 15px; height: 15px; }
 
 .matches { padding: 20px; display: flex; flex-direction: column; gap: 12px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
-.matches-head { display: flex; align-items: center; justify-content: space-between; }
-.matches-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.matches.new-side { border-right: 1px solid var(--border); }
+.card-badge { margin: 0; flex: none; align-self: flex-start; white-space: nowrap; padding: 4px 9px; border-radius: 7px; }
 .match {
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -455,6 +470,10 @@ input { font: inherit; color: inherit; }
   gap: 10px;
 }
 .match-top { display: flex; align-items: center; gap: 12px; }
+.match-top .avatar { width: 50px; height: 50px; } /* same size as the score ring so both sides line up */
+/* Both white cards fill the full height of the result; the file box sits at the bottom. */
+.matches.new-side > .match, .matches > .match:only-child { flex: 1; }
+.match > .file-row:last-child { margin-top: auto; }
 .score {
   width: 50px; height: 50px;
   border-radius: 50%;
@@ -758,6 +777,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
   .found .person { border-right: 0; border-bottom: 1px solid var(--border); }
   .brand p { display: none; }
   .result { grid-template-columns: 1fr; }
+  .matches.new-side { border-right: 0; border-bottom: 1px solid var(--border); }
   .person { border-right: 0; border-bottom: 1px solid var(--border); }
 }
 @media (max-width: 760px) {

@@ -20,6 +20,7 @@
     files: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>',
     archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   };
@@ -364,63 +365,96 @@
       </div>`;
   }
 
-  function fieldsHtml(d) {
-    const rows = [
-      ['Passport', d.passportNo, true],
-      ['NID / BRN', d.nid, true],
-      ['Mobile', d.mobile, true],
-      ['App. ID', d.applicationId, true],
-    ].filter(([, v]) => v);
-    return `<dl class="fields">${rows.map(([k, v, mono]) => `<dt>${k}</dt><dd class="${mono ? 'mono' : ''}">${esc(v)}</dd>`).join('')}</dl>`;
+  // Detail tiles shown on both sides of a Compare result: the "Match by" fields plus a few extras.
+  // `cmp` is the matcher's same/diff label, `rule` the Match-by rule it belongs to.
+  const PERSON_FIELDS = [
+    { label: 'Given Name', key: 'givenName', cmp: 'Given Name', rule: 'givenName' },
+    { label: 'Surname', key: 'surname', cmp: 'Surname', rule: 'surname' },
+    { label: 'Passport', key: 'passportNo', cmp: 'Passport', rule: 'passport', mono: true },
+    { label: 'NID / BRN', key: 'nid', cmp: 'NID', rule: 'nid', mono: true },
+    { label: 'Mobile', key: 'mobile', cmp: 'Mobile', rule: 'phone', mono: true },
+    { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true },
+    { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true },
+    { label: 'App. ID', key: 'applicationId', mono: true },
+    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email' },
+  ];
+
+  /** 'reason' (matched on this field) | 'same' | 'diff' | '' for one tile of an old-archive match. */
+  function tileState(f, m) {
+    if (!m || !f.cmp) return '';
+    if (m.diff.includes(f.cmp)) return 'diff';
+    if (!m.same.includes(f.cmp)) return '';
+    return m.reasons.includes(f.rule) ? 'reason' : 'same';
+  }
+  const TILE_TITLES = { reason: 'Matched on this field', same: 'Same as the new file', diff: 'Differs from the new file' };
+
+  /**
+   * Grid of label/value tiles. Pass the match `m` on the old-archive side to
+   * mark each value as matched-on, same or different.
+   */
+  function fieldsHtml(d, m = null) {
+    const tiles = PERSON_FIELDS.map((f) => {
+      const v = d[f.key];
+      const state = tileState(f, m);
+      const icon = state === 'diff' ? ICONS.x : state ? ICONS.check : '';
+      const title = state ? ` title="${TILE_TITLES[state]}"` : '';
+      // Long emails wrap after the "@" rather than mid-word.
+      const shown = !v ? '—' : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
+      const actions = !v ? '' : `
+          <div class="kv-actions">
+            <button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>
+            <button class="kv-btn" data-act="edit-value" title="Edit ${esc(f.label)}" aria-label="Edit ${esc(f.label)}">${ICONS.edit}</button>
+          </div>`;
+      return `
+        <div class="kv ${v ? '' : 'empty'} ${state}"${title}>
+          <div class="kv-label">${icon}${f.label}</div>
+          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${actions}
+        </div>`;
+    }).join('');
+    return `<div class="kv-grid">${tiles}</div>`;
   }
 
   function resultHtml(r) {
     const d = r.record.data || {};
     const has = r.matches.length > 0;
+    // Same grey panel + white card as the old-archive side, so both halves read alike.
     const person = `
-      <div class="person">
-        <div class="person-head">
-          ${avatar(d.fullName)}
-          <div>
-            <span class="side-tag tone-green">New application</span>
-            <div class="person-name">${esc(d.fullName || 'Unknown name')}</div>
-            <div class="person-meta">${esc([d.gender, d.registrationDate && 'Registered ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
+      <div class="matches new-side">
+        <div class="match">
+          <div class="match-top">
+            ${avatar(d.fullName)}
+            <div class="match-info">
+              <div class="match-name">${esc(d.fullName || 'Unknown name')}</div>
+              <div class="match-sub">${esc([d.gender, d.registrationDate && 'Registered ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
+            </div>
+            <span class="side-tag card-badge tone-green">New application</span>
           </div>
+          ${fieldsHtml(d)}
+          ${fileRow(r.record)}
         </div>
-        ${fieldsHtml(d)}
-        ${fileRow(r.record)}
       </div>`;
 
     const matches = has
-      ? `<div class="matches">
-          <div class="matches-head">
-            <span class="matches-title">Found in old archive · ${r.matches.length} file${r.matches.length > 1 ? 's' : ''}</span>
-          </div>
-          ${r.matches.map(matchHtml).join('')}
-        </div>`
+      ? `<div class="matches">${r.matches.map((m, i) => matchHtml(m, i, r.matches.length)).join('')}</div>`
       : `<div class="matches"><div class="no-match">${ICONS.search} Not found in the old archive. This looks like a new applicant.</div></div>`;
 
     return `<article class="card result">${person}${matches}</article>`;
   }
 
-  function matchHtml(m) {
+  function matchHtml(m, i, total) {
     const d = m.record.data || {};
     const color = m.score >= 95 ? 'var(--green)' : m.score >= 70 ? 'var(--primary)' : 'var(--amber)';
-    const ruleLabel = (k) => state.rules.find((r) => r.key === k)?.label || k;
     return `
       <div class="match">
         <div class="match-top">
           <div class="score" style="--p:${m.score};--c:${color}"><span>${m.score}%</span></div>
           <div class="match-info">
             <div class="match-name">${esc(d.fullName || 'Unknown')}</div>
-            <div class="match-sub">${esc([d.passportNo && 'Passport ' + d.passportNo, d.dob, d.registrationDate && 'Applied ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
+            <div class="match-sub">${esc([d.gender, d.registrationDate && 'Applied ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
           </div>
+          <span class="side-tag card-badge tone-primary">Found in old archive${total > 1 ? ` · ${i + 1} of ${total}` : ''}</span>
         </div>
-        <div class="tags">
-          ${m.reasons.map((k) => `<span class="tag reason">${ICONS.check}${esc(ruleLabel(k))}</span>`).join('')}
-          ${m.same.filter((f) => !m.reasons.some((k) => ruleLabel(k).includes(f))).map((f) => `<span class="tag same">${ICONS.check}${esc(f)}</span>`).join('')}
-          ${m.diff.map((f) => `<span class="tag diff" title="Value differs between new and old file">${ICONS.x}${esc(f)}</span>`).join('')}
-        </div>
+        ${fieldsHtml(d, m)}
         ${fileRow(m.record)}
       </div>`;
   }
@@ -451,8 +485,38 @@
     } else if (btn.dataset.act === 'copy') {
       try { await navigator.clipboard.writeText(p); toast('Path copied to clipboard.', 'success', 2000); }
       catch { toast(p, 'info', 6000); }
+    } else if (btn.dataset.act === 'copy-value') {
+      await copyTileValue(btn);
     }
+    // 'edit-value' has no action yet: the icon is shown, editing comes later.
   });
+
+  /** Copies text; falls back to a hidden textarea where the Clipboard API is blocked. Returns success. */
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    }
+  }
+
+  async function copyTileValue(btn) {
+    const value = btn.dataset.value;
+    if (!(await copyText(value))) return toast(`Could not copy. Value: ${value}`, 'error', 6000);
+    btn.innerHTML = ICONS.check;
+    btn.classList.add('done');
+    setTimeout(() => { btn.innerHTML = ICONS.copy; btn.classList.remove('done'); }, 1200);
+    toast(`Copied ${value}`, 'success', 1800);
+  }
 
   // ---------- modes ----------
   state.mode = store.get('mode', 'compare');
