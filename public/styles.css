@@ -173,6 +173,8 @@ input { font: inherit; color: inherit; }
 .btn-soft:hover { border-color: var(--border-strong); background: var(--surface-solid); }
 .btn-ghost { background: transparent; color: var(--text-2); }
 .btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn-danger { background: var(--red); color: #fff; box-shadow: 0 8px 20px rgba(239, 68, 68, 0.3); }
+.btn-danger:hover { transform: translateY(-1px); filter: brightness(1.05); }
 
 /* ---------- setup ---------- */
 .setup { padding: 26px; }
@@ -398,6 +400,10 @@ input { font: inherit; color: inherit; }
 /* Copy / edit buttons appear on hover (or keyboard focus) over a box that has a value. */
 .kv-actions { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
 .kv:hover .kv-actions, .kv:focus-within .kv-actions { opacity: 1; }
+.kv-actions.pinned { opacity: 1; }
+/* Date box: buttons sit beside the date (not the label) so the label stays on one line. */
+.kv.has-pinned .kv-actions { top: auto; bottom: 7px; }
+.kv.has-pinned .kv-value, .kv.has-pinned .kv-note { padding-right: 56px; }
 .kv-btn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text-2); cursor: pointer; }
 .kv-btn:hover { color: var(--primary); border-color: var(--primary); }
 .kv-btn.done { color: var(--green); border-color: var(--green); }
@@ -412,6 +418,12 @@ input { font: inherit; color: inherit; }
 .kv.reason .kv-label { color: var(--primary); }
 .kv.diff { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .kv.diff .kv-label, .kv.diff .kv-value { color: var(--red); }
+.kv.expired { border-color: color-mix(in srgb, var(--red) 45%, transparent); background: var(--red-soft); }
+.kv.expired .kv-label, .kv.expired .kv-value, .kv.expired .kv-note { color: var(--red); }
+.kv.expiring { border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: var(--amber-soft); }
+.kv.expiring .kv-label, .kv.expiring .kv-note { color: color-mix(in srgb, var(--amber) 70%, var(--text)); }
+.kv-note { font-size: 11px; font-weight: 600; margin-top: 2px; }
+.kv.valid .kv-note { color: var(--green); }
 .file-row {
   display: flex;
   flex-direction: column;
@@ -567,6 +579,20 @@ input { font: inherit; color: inherit; }
 .modal-card.viewer iframe { flex: 1; border: 0; width: 100%; background: #525659; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); gap: 12px; }
 .modal-head h3 { margin: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Confirm dialog */
+.confirm-modal { z-index: 60; }
+.confirm-card { width: min(460px, 100%); }
+.confirm-body { display: flex; gap: 14px; padding: 22px 22px 6px; }
+.confirm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+.confirm-icon svg { width: 20px; height: 20px; }
+.confirm-text { min-width: 0; flex: 1; }
+.confirm-text h3 { margin: 2px 0 6px; font-size: 16px; letter-spacing: -0.01em; }
+.confirm-text p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+.confirm-details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; }
+.confirm-details dt { color: var(--muted); font-weight: 500; }
+.confirm-details dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.confirm-text .confirm-note { margin-top: 12px; font-size: 12px; color: var(--muted); }
+.confirm-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 22px 20px; }
 .browser-path { display: flex; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 .browser-path input {
   flex: 1;

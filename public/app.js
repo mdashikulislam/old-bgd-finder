@@ -56,6 +56,60 @@
     setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, ms);
   }
 
+  // ---------- confirm dialog (replaces the browser's confirm()) ----------
+  /**
+   * Styled yes/no dialog. Resolves true on confirm, false on cancel, Esc or a click outside.
+   * @param {{ title: string, message?: string, details?: [string, string][], note?: string,
+   *           confirmText?: string, cancelText?: string, tone?: 'primary'|'danger', icon?: string }} opts
+   * @returns {Promise<boolean>}
+   */
+  function confirmDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn }) {
+    return new Promise((resolve) => {
+      const lastFocus = document.activeElement;
+      const el = document.createElement('div');
+      el.className = 'modal confirm-modal';
+      el.setAttribute('role', 'alertdialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-labelledby', 'confirmTitle');
+      el.innerHTML = `
+        <div class="modal-card confirm-card">
+          <div class="confirm-body">
+            <div class="confirm-icon ${tone === 'danger' ? 'tone-red' : 'tone-primary'}">${icon}</div>
+            <div class="confirm-text">
+              <h3 id="confirmTitle">${esc(title)}</h3>
+              ${message ? `<p>${esc(message)}</p>` : ''}
+              ${details.length ? `<dl class="confirm-details">${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+              ${note ? `<p class="confirm-note">${esc(note)}</p>` : ''}
+            </div>
+          </div>
+          <div class="confirm-foot">
+            <button class="btn btn-ghost" data-answer="no">${esc(cancelText)}</button>
+            <button class="btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}" data-answer="yes">${esc(confirmText)}</button>
+          </div>
+        </div>`;
+
+      const finish = (answer) => {
+        document.removeEventListener('keydown', onKey, true);
+        el.remove();
+        lastFocus?.focus?.();
+        resolve(answer);
+      };
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation(); // don't let the global Esc handler close other modals
+        finish(false);
+      };
+      el.addEventListener('click', (e) => {
+        if (e.target === el) return finish(false);
+        const btn = e.target.closest('[data-answer]');
+        if (btn) finish(btn.dataset.answer === 'yes');
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.append(el);
+      el.querySelector('[data-answer="yes"]').focus();
+    });
+  }
+
   // ---------- setup ----------
   $('#newPath').value = store.get('newPath', '');
   $('#oldPath').value = store.get('oldPath', '');
@@ -377,6 +431,7 @@
     { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true },
     { label: 'App. ID', key: 'applicationId', mono: true },
     { label: 'Email', key: 'email', cmp: 'Email', rule: 'email' },
+    { label: 'Web Registration Date', key: 'registrationDate', mono: true, regdate: true },
   ];
 
   /** 'reason' (matched on this field) | 'same' | 'diff' | '' for one tile of an old-archive match. */
@@ -388,27 +443,52 @@
   }
   const TILE_TITLES = { reason: 'Matched on this field', same: 'Same as the new file', diff: 'Differs from the new file' };
 
+  /** Status line for a registration date: "Valid · 12 days left", "3 days left" or "Expired 5 days ago". */
+  function registrationNote(st) {
+    if (!st) return '';
+    if (st.status === 'ok') return `Valid · ${st.left} days left`;
+    if (st.status === 'expired') {
+      const over = st.age - REG_VALID_DAYS;
+      return over === 0 ? 'Expired today' : `Expired ${over} day${over === 1 ? '' : 's'} ago`;
+    }
+    return st.left === 0 ? 'Expires today' : `${st.left} day${st.left === 1 ? '' : 's'} left`;
+  }
+
+  /** The edit button for a tile: a calendar that rewrites the PDF for the registration date, else a plain pencil. */
+  function tileEditButton(f, v, editPath) {
+    if (f.regdate && editPath) {
+      const p = esc(editPath);
+      return `<button class="kv-btn" data-act="regdate" data-path="${p}" title="Change this date in the PDF" aria-label="Change web registration date">${ICONS.calendar}</button>
+            <input type="date" class="regdate-input" data-path="${p}" value="${toIsoDate(v)}" tabindex="-1" aria-label="New web registration date">`;
+    }
+    return `<button class="kv-btn" data-act="edit-value" title="Edit ${esc(f.label)}" aria-label="Edit ${esc(f.label)}">${ICONS.edit}</button>`;
+  }
+
   /**
    * Grid of label/value tiles. Pass the match `m` on the old-archive side to
-   * mark each value as matched-on, same or different.
+   * mark each value as matched-on, same or different. `editPath` (the file
+   * the tiles belong to) turns on editing of the registration date.
    */
-  function fieldsHtml(d, m = null) {
+  function fieldsHtml(d, m = null, editPath = null) {
     const tiles = PERSON_FIELDS.map((f) => {
       const v = d[f.key];
       const state = tileState(f, m);
+      const reg = f.regdate ? registrationStatus(v) : null;
+      const regClass = reg ? (reg.status === 'ok' ? 'valid' : reg.status) : '';
+      const note = registrationNote(reg);
       const icon = state === 'diff' ? ICONS.x : state ? ICONS.check : '';
       const title = state ? ` title="${TILE_TITLES[state]}"` : '';
       // Long emails wrap after the "@" rather than mid-word.
       const shown = !v ? '—' : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
-      const actions = !v ? '' : `
-          <div class="kv-actions">
-            <button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>
-            <button class="kv-btn" data-act="edit-value" title="Edit ${esc(f.label)}" aria-label="Edit ${esc(f.label)}">${ICONS.edit}</button>
-          </div>`;
+      const copyBtn = v ? `<button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>` : '';
+      const editBtn = v || (f.regdate && editPath) ? tileEditButton(f, v, editPath) : '';
+      // The registration date's buttons stay visible so the calendar is easy to find.
+      const pinned = f.regdate && editPath ? 'pinned' : '';
+      const actions = copyBtn || editBtn ? `<div class="kv-actions ${pinned}">${copyBtn}${editBtn}</div>` : '';
       return `
-        <div class="kv ${v ? '' : 'empty'} ${state}"${title}>
+        <div class="kv ${v ? '' : 'empty'} ${state} ${regClass} ${pinned ? 'has-pinned' : ''}"${title}>
           <div class="kv-label">${icon}${f.label}</div>
-          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${actions}
+          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note">${note}</div>` : ''}${actions}
         </div>`;
     }).join('');
     return `<div class="kv-grid">${tiles}</div>`;
@@ -429,7 +509,7 @@
             </div>
             <span class="side-tag card-badge tone-green">New application</span>
           </div>
-          ${fieldsHtml(d)}
+          ${fieldsHtml(d, null, r.record.path)}
           ${fileRow(r.record)}
         </div>
       </div>`;
@@ -438,7 +518,7 @@
       ? `<div class="matches">${r.matches.map((m, i) => matchHtml(m, i, r.matches.length)).join('')}</div>`
       : `<div class="matches"><div class="no-match">${ICONS.search} Not found in the old archive. This looks like a new applicant.</div></div>`;
 
-    return `<article class="card result">${person}${matches}</article>`;
+    return `<article class="card result" data-row-path="${esc(r.record.path)}">${person}${matches}</article>`;
   }
 
   function matchHtml(m, i, total) {
@@ -454,7 +534,7 @@
           </div>
           <span class="side-tag card-badge tone-primary">Found in old archive${total > 1 ? ` · ${i + 1} of ${total}` : ''}</span>
         </div>
-        ${fieldsHtml(d, m)}
+        ${fieldsHtml(d, m, m.record.path)}
         ${fileRow(m.record)}
       </div>`;
   }
@@ -883,19 +963,41 @@
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act="regdate"]');
     if (!btn) return;
-    const input = btn.parentElement.querySelector('.regdate-input');
+    const input = btn.closest('.datum, .kv').querySelector('.regdate-input');
     try { input.showPicker(); } catch { input.focus(); input.click(); }
   });
+
+  /** Every file shown in a Compare result: the new application and each old-archive match. */
+  const compareRecords = (r) => [r.record, ...r.matches.map((m) => m.record)];
+  const compareHasPath = (path) => !!state.data?.results.some((r) => compareRecords(r).some((rec) => rec.path === path));
+
+  /** The file being edited, from the Analyzer rows or the Compare results: { name, data }. */
+  function findEditableRecord(path) {
+    const row = state.analyze?.rows.find((r) => r.path === path);
+    if (row) return row;
+    for (const r of state.data?.results || []) {
+      const rec = compareRecords(r).find((x) => x.path === path);
+      if (rec) return rec;
+    }
+    return null;
+  }
 
   document.addEventListener('change', async (e) => {
     const input = e.target.closest('.regdate-input');
     if (!input || !input.value) return;
     const path = input.dataset.path;
-    const row = state.analyze?.rows.find((r) => r.path === path);
+    const row = findEditableRecord(path);
     if (!row) return;
     const [y, m, d] = input.value.split('-').map(Number);
     const label = new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const ok = confirm(`Change the Web Registration Date to ${label}?\n\nBoth dates inside this PDF will be rewritten:\n${row.name}\n\nA backup of the original is kept in the app's .cache/backups folder.`);
+    const ok = await confirmDialog({
+      title: 'Change web registration date?',
+      message: 'Both dates printed in this PDF will be rewritten.',
+      details: [['Current date', row.data.registrationDate || '—'], ['New date', label], ['File', row.name]],
+      note: "A backup of the original is saved in the app's .cache/backups folder.",
+      confirmText: 'Change date',
+      icon: ICONS.calendar,
+    });
     if (!ok) {
       input.value = toIsoDate(row.data.registrationDate);
       return;
@@ -910,7 +1012,8 @@
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || `Server error (${res.status})`);
-      applyRegistrationDate(path, out.registrationDate);
+      if (state.analyze?.rows.some((r) => r.path === path)) applyRegistrationDate(path, out.registrationDate);
+      if (compareHasPath(path)) applyCompareRegistrationDate(path, out.registrationDate);
       const sig = { updated: 'and signature date updated', added: 'updated, signature date added' }[out.signatureDate] || 'updated (no signature date line found)';
       toast(`Date set to ${out.registrationDate}: margin line ${sig}.`, 'success');
     } catch (err) {
@@ -928,6 +1031,19 @@
     const row = state.analyze.rows.find((r) => r.path === path);
     if (card && row) card.outerHTML = analyzeCardHtml(row, Number(card.dataset.index));
     updateAnalyzeCounts();
+  }
+
+  /** Updates the date wherever the file appears (as a new application or an old match) and redraws those cards. */
+  function applyCompareRegistrationDate(path, registrationDate) {
+    const fix = (rec) => (rec.path === path ? { ...rec, data: { ...rec.data, registrationDate } } : rec);
+    const update = (r) => ({ ...r, record: fix(r.record), matches: r.matches.map((m) => ({ ...m, record: fix(m.record) })) });
+    state.data = { ...state.data, results: state.data.results.map(update) };
+    state.filtered = (state.filtered || []).map((r) => (r.record ? update(r) : r));
+    const byPath = new Map(state.data.results.map((r) => [r.record.path, r]));
+    for (const card of $$('article.result[data-row-path]')) {
+      const result = byPath.get(card.dataset.rowPath);
+      if (result && compareRecords(result).some((rec) => rec.path === path)) card.outerHTML = resultHtml(result);
+    }
   }
 
   $('#analyzeExportBtn').onclick = () => {
@@ -1136,7 +1252,13 @@
 
   // ---------- cache ----------
   $('#clearCacheBtn').onclick = async () => {
-    if (!confirm('Clear the extraction cache? The next comparison will read every PDF again.')) return;
+    const ok = await confirmDialog({
+      title: 'Clear the extraction cache?',
+      message: 'The next scan will read every PDF again, which can take a while for large folders.',
+      confirmText: 'Clear cache',
+      tone: 'danger',
+    });
+    if (!ok) return;
     await fetch('/api/cache/clear', { method: 'POST' });
     toast('Cache cleared.', 'success');
   };
