@@ -9,10 +9,13 @@ import { findPdfs, extractAll, clearCache } from './lib/scanner.js';
 import { matchRecords, RULES } from './lib/matcher.js';
 import { searchRecord, parseQueries, SEARCH_FIELDS } from './lib/search.js';
 import { findDuplicates, DUP_FIELDS, KEY_LABELS } from './lib/duplicates.js';
+import { setRegistrationDate } from './lib/regdate.js';
+import { extractPdf } from './lib/extractor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = '127.0.0.1';
 const START_PORT = Number(process.env.PORT) || 4321;
+const BACKUP_DIR = path.join(__dirname, '.cache', 'backups');
 
 const app = express();
 app.use(express.json());
@@ -454,6 +457,7 @@ app.get('/api/file', (req, res) => {
   try {
     const file = knownPath(req.query.path);
     res.type('application/pdf');
+    res.set('Cache-Control', 'no-store'); // the file may be edited in place
     res.set('Content-Disposition', `inline; filename="${encodeURIComponent(path.basename(file))}"`);
     fs.createReadStream(file).on('error', () => res.status(404).end()).pipe(res);
   } catch (err) {
@@ -472,6 +476,38 @@ app.post('/api/reveal', (req, res) => {
     spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     res.json({ ok: true });
   } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// Rewrites the web registration date (vertical margin line + signature "Date :")
+// in place. The original is copied to .cache/backups first.
+app.post('/api/registration-date', async (req, res) => {
+  try {
+    if (scanRunning) throw Object.assign(new Error('A scan is running. Try again when it finishes.'), { status: 409 });
+    const file = knownPath(req.body?.path);
+    const original = await fsp.readFile(file);
+    const result = await setRegistrationDate(new Uint8Array(original), req.body?.date);
+
+    await fsp.mkdir(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backup = path.join(BACKUP_DIR, `${stamp}__${path.basename(file)}`);
+    await fsp.writeFile(backup, original);
+
+    const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+    await fsp.writeFile(tmp, result.bytes);
+    await fsp.rename(tmp, file);
+
+    const data = await extractPdf(file);
+    res.json({
+      ok: true,
+      registrationDate: data.registrationDate || result.formDate,
+      webRegistration: result.webRegistration,
+      signatureDate: result.signatureDate,
+      backup,
+    });
+  } catch (err) {
+    console.error('registration-date failed:', err);
     res.status(err.status || 400).json({ error: err.message });
   }
 });

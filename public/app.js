@@ -20,6 +20,7 @@
     files: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>',
     archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   };
 
@@ -731,12 +732,7 @@
     $('#analyzeResultsSection').classList.remove('hidden');
     const list = analyzeFiltered();
     const filtered = list.length !== a.rows.length ? ` · ${list.length.toLocaleString()} shown` : '';
-    const counts = { all: a.rows.length, ok: 0, expiring: 0, expired: 0, nodate: 0 };
-    for (const r of a.rows) counts[rowStatus(r)]++;
-    $('#acAll').textContent = counts.all;
-    $('#acOk').textContent = counts.ok;
-    $('#acExpiring').textContent = counts.expiring;
-    $('#acExpired').textContent = counts.expired;
+    const counts = updateAnalyzeCounts();
     $('#analyzeSummary').innerHTML = `
       <strong>${a.stats.readable.toLocaleString()} applicant${a.stats.readable === 1 ? '' : 's'}</strong>
       <span>from ${a.stats.scanned.toLocaleString()} PDFs · ${fmtMs(a.stats.ms)}${filtered}</span>
@@ -748,6 +744,31 @@
     showMoreAnalyze();
   }
 
+  function updateAnalyzeCounts() {
+    const rows = state.analyze.rows;
+    const counts = { all: rows.length, ok: 0, expiring: 0, expired: 0, nodate: 0 };
+    for (const r of rows) counts[rowStatus(r)]++;
+    $('#acAll').textContent = counts.all;
+    $('#acOk').textContent = counts.ok;
+    $('#acExpiring').textContent = counts.expiring;
+    $('#acExpired').textContent = counts.expired;
+    return counts;
+  }
+
+  /** "25-OCT-2026" -> "2026-10-25" for <input type="date">. */
+  function toIsoDate(formDate) {
+    const d = parseFormDate(formDate);
+    if (!d) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function regDateEditor(r) {
+    const p = esc(r.path);
+    return `
+        <button class="datum-edit" data-act="regdate" data-path="${p}" title="Change this date in the PDF">${ICONS.calendar}</button>
+        <input type="date" class="regdate-input" data-path="${p}" value="${toIsoDate(r.data.registrationDate)}" tabindex="-1" aria-label="New web registration date">`;
+  }
+
   function analyzeCardHtml(r, i) {
     const d = r.data;
     const fullName = [d.givenName, d.surname].filter(Boolean).join(' ');
@@ -756,13 +777,13 @@
     const cells = ANALYZE_COLS.map(([k, label, mono]) => {
       const v = analyzeValue(d, k);
       return `
-      <div class="datum ${v ? '' : 'empty'} ${k === 'registrationDate' ? regClass : ''}">
+      <div class="datum ${v ? '' : 'empty'} ${k === 'registrationDate' ? 'editable ' + regClass : ''}">
         <div class="datum-label">${label}</div>
-        <div class="datum-value ${mono ? 'mono' : ''}">${v ? esc(v) : '—'}</div>
+        <div class="datum-value ${mono ? 'mono' : ''}">${v ? esc(v) : '—'}</div>${k === 'registrationDate' ? regDateEditor(r) : ''}
       </div>`;
     }).join('');
     return `
-      <article class="card found ${regClass}">
+      <article class="card found ${regClass}" data-row-path="${esc(r.path)}" data-index="${i}">
         <div class="person">
           <div class="person-head">
             ${avatar(fullName)}
@@ -793,6 +814,57 @@
     clearTimeout(analyzeFilterTimer);
     analyzeFilterTimer = setTimeout(() => state.analyze && renderAnalyze(), 120);
   });
+
+  // ---------- edit web registration date ----------
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act="regdate"]');
+    if (!btn) return;
+    const input = btn.parentElement.querySelector('.regdate-input');
+    try { input.showPicker(); } catch { input.focus(); input.click(); }
+  });
+
+  document.addEventListener('change', async (e) => {
+    const input = e.target.closest('.regdate-input');
+    if (!input || !input.value) return;
+    const path = input.dataset.path;
+    const row = state.analyze?.rows.find((r) => r.path === path);
+    if (!row) return;
+    const [y, m, d] = input.value.split('-').map(Number);
+    const label = new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const ok = confirm(`Change the Web Registration Date to ${label}?\n\nBoth dates inside this PDF will be rewritten:\n${row.name}\n\nA backup of the original is kept in the app's .cache/backups folder.`);
+    if (!ok) {
+      input.value = toIsoDate(row.data.registrationDate);
+      return;
+    }
+    const card = input.closest('article');
+    card?.classList.add('saving');
+    try {
+      const res = await fetch('/api/registration-date', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, date: input.value }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || `Server error (${res.status})`);
+      applyRegistrationDate(path, out.registrationDate);
+      const sig = { updated: 'and signature date updated', added: 'updated, signature date added' }[out.signatureDate] || 'updated (no signature date line found)';
+      toast(`Date set to ${out.registrationDate}: margin line ${sig}.`, 'success');
+    } catch (err) {
+      card?.classList.remove('saving');
+      input.value = toIsoDate(row.data.registrationDate);
+      toast(`Could not change the date: ${err.message}`, 'error', 6000);
+    }
+  });
+
+  function applyRegistrationDate(path, registrationDate) {
+    const update = (r) => (r.path === path ? { ...r, data: { ...r.data, registrationDate } } : r);
+    state.analyze = { ...state.analyze, rows: state.analyze.rows.map(update) };
+    state.analyzeList = (state.analyzeList || []).map(update);
+    const card = $$('#analyzeList article[data-row-path]').find((el) => el.dataset.rowPath === path);
+    const row = state.analyze.rows.find((r) => r.path === path);
+    if (card && row) card.outerHTML = analyzeCardHtml(row, Number(card.dataset.index));
+    updateAnalyzeCounts();
+  }
 
   $('#analyzeExportBtn').onclick = () => {
     if (!state.analyze) return;

@@ -687,6 +687,16 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
 }
 .card.found.expired .found-data { background: color-mix(in srgb, var(--red) 4%, transparent); }
 .card.found.expired .person { border-color: color-mix(in srgb, var(--red) 18%, transparent); }
+.datum.editable { position: relative; padding-right: 44px; }
+.datum-edit {
+  position: absolute; top: 8px; right: 8px; width: 28px; height: 28px;
+  display: grid; place-items: center; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-solid); color: var(--muted);
+}
+.datum-edit:hover { color: var(--primary); border-color: var(--primary); }
+.datum-edit svg { width: 15px; height: 15px; }
+.regdate-input { position: absolute; top: 36px; right: 8px; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.card.saving { opacity: .55; pointer-events: none; transition: opacity .2s; }
 .datum.expired { border-color: color-mix(in srgb, var(--red) 45%, transparent); background: var(--red-soft); }
 .datum.expired .datum-label, .datum.expired .datum-value { color: var(--red); }
 .datum.expiring { border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: var(--amber-soft); }
