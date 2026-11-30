@@ -38,7 +38,9 @@
     es: null,
     platform: '',
   };
-  const PAGE = 40;
+  // Results drawn at once in every list; "Show more" only appears beyond this.
+  // Kept finite so a whole-archive scan (thousands of cards) can't freeze the page.
+  const PAGE = 1000;
 
   // ---------- theme ----------
   const theme = store.get('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
