@@ -6,10 +6,11 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findPdfs, extractAll, clearCache } from './lib/scanner.js';
-import { matchRecords, RULES } from './lib/matcher.js';
+import { matchRecords, compareFields, RULES } from './lib/matcher.js';
 import { searchRecord, parseQueries, SEARCH_FIELDS } from './lib/search.js';
 import { findDuplicates, DUP_FIELDS, KEY_LABELS } from './lib/duplicates.js';
 import { setRegistrationDate } from './lib/regdate.js';
+import { setFieldValue, EDITABLE_FIELDS } from './lib/fieldedit.js';
 import { extractPdf } from './lib/extractor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -480,24 +481,34 @@ app.post('/api/reveal', (req, res) => {
   }
 });
 
-// Rewrites the web registration date (vertical margin line + signature "Date :")
-// in place. The original is copied to .cache/backups first.
+// ---------- editing PDFs in place ----------
+
+const MAX_COMPARE_PAIRS = 200;
+
+function assertNoScan() {
+  if (scanRunning) throw Object.assign(new Error('A scan is running. Try again when it finishes.'), { status: 409 });
+}
+
+/** Saves `bytes` over `file` (atomically) after copying the original to .cache/backups. Returns the backup path. */
+async function savePdfEdit(file, original, bytes) {
+  await fsp.mkdir(BACKUP_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backup = path.join(BACKUP_DIR, `${stamp}__${path.basename(file)}`);
+  await fsp.writeFile(backup, original);
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  await fsp.writeFile(tmp, bytes);
+  await fsp.rename(tmp, file);
+  return backup;
+}
+
+// Rewrites the web registration date (vertical margin line + signature "Date :").
 app.post('/api/registration-date', async (req, res) => {
   try {
-    if (scanRunning) throw Object.assign(new Error('A scan is running. Try again when it finishes.'), { status: 409 });
+    assertNoScan();
     const file = knownPath(req.body?.path);
     const original = await fsp.readFile(file);
     const result = await setRegistrationDate(new Uint8Array(original), req.body?.date);
-
-    await fsp.mkdir(BACKUP_DIR, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backup = path.join(BACKUP_DIR, `${stamp}__${path.basename(file)}`);
-    await fsp.writeFile(backup, original);
-
-    const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-    await fsp.writeFile(tmp, result.bytes);
-    await fsp.rename(tmp, file);
-
+    const backup = await savePdfEdit(file, original, result.bytes);
     const data = await extractPdf(file);
     res.json({
       ok: true,
@@ -510,6 +521,33 @@ app.post('/api/registration-date', async (req, res) => {
     console.error('registration-date failed:', err);
     res.status(err.status || 400).json({ error: err.message });
   }
+});
+
+// Changes one applicant field (see lib/fieldedit.js for which ones and how).
+app.post('/api/edit-field', async (req, res) => {
+  try {
+    assertNoScan();
+    const file = knownPath(req.body?.path);
+    const field = String(req.body?.field || '');
+    if (!Object.hasOwn(EDITABLE_FIELDS, field)) throw new Error('This field cannot be edited.');
+    const original = await fsp.readFile(file);
+    const current = await extractPdf(file);
+    const result = await setFieldValue(new Uint8Array(original), field, current[field], req.body?.value);
+    const backup = await savePdfEdit(file, original, result.bytes);
+    const data = await extractPdf(file);
+    res.json({ ok: true, field, value: data[field] ?? result.value, data, backup });
+  } catch (err) {
+    console.error('edit-field failed:', err);
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// Re-runs the field-by-field comparison after an edit: { pairs: [{ a, b }] } -> [{ same, diff }].
+app.post('/api/compare-fields', (req, res) => {
+  const pairs = req.body?.pairs;
+  if (!Array.isArray(pairs) || pairs.length > MAX_COMPARE_PAIRS) return res.status(400).json({ error: 'Invalid request.' });
+  const strings = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => typeof v === 'string'));
+  res.json({ results: pairs.map((p) => compareFields(strings(p?.a), strings(p?.b))) });
 });
 
 app.post('/api/cache/clear', async (_req, res) => {

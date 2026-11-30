@@ -56,37 +56,55 @@
     setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, ms);
   }
 
-  // ---------- confirm dialog (replaces the browser's confirm()) ----------
+  // ---------- dialogs (replace the browser's confirm()/prompt()) ----------
   /**
-   * Styled yes/no dialog. Resolves true on confirm, false on cancel, Esc or a click outside.
+   * Styled dialog. Without `input` it is a yes/no question and resolves true/false.
+   * With `input` it shows a text box and resolves the result of `onSubmit(value)`
+   * (or the value itself), or null when cancelled. If `onSubmit` throws, its
+   * message is shown in the dialog and the dialog stays open.
+   * Esc, Cancel or a click outside cancels; Enter confirms.
    * @param {{ title: string, message?: string, details?: [string, string][], note?: string,
-   *           confirmText?: string, cancelText?: string, tone?: 'primary'|'danger', icon?: string }} opts
-   * @returns {Promise<boolean>}
+   *           confirmText?: string, cancelText?: string, tone?: 'primary'|'danger', icon?: string,
+   *           input?: { label: string, value?: string, inputmode?: string },
+   *           onSubmit?: (value: string) => Promise<unknown> }} opts
    */
-  function confirmDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn }) {
+  function openDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn, input = null, onSubmit = null }) {
     return new Promise((resolve) => {
       const lastFocus = document.activeElement;
       const el = document.createElement('div');
       el.className = 'modal confirm-modal';
-      el.setAttribute('role', 'alertdialog');
+      el.setAttribute('role', input ? 'dialog' : 'alertdialog');
       el.setAttribute('aria-modal', 'true');
-      el.setAttribute('aria-labelledby', 'confirmTitle');
+      el.setAttribute('aria-labelledby', 'dialogTitle');
+      const field = input ? `
+              <label class="dialog-field">
+                <span>${esc(input.label)}</span>
+                <input type="text" value="${esc(input.value || '')}" spellcheck="false" autocomplete="off" ${input.inputmode ? `inputmode="${esc(input.inputmode)}"` : ''}>
+              </label>
+              <div class="dialog-error" role="alert" hidden></div>` : '';
       el.innerHTML = `
-        <div class="modal-card confirm-card">
+        <form class="modal-card confirm-card" novalidate>
           <div class="confirm-body">
             <div class="confirm-icon ${tone === 'danger' ? 'tone-red' : 'tone-primary'}">${icon}</div>
             <div class="confirm-text">
-              <h3 id="confirmTitle">${esc(title)}</h3>
+              <h3 id="dialogTitle">${esc(title)}</h3>
               ${message ? `<p>${esc(message)}</p>` : ''}
               ${details.length ? `<dl class="confirm-details">${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+              ${field}
               ${note ? `<p class="confirm-note">${esc(note)}</p>` : ''}
             </div>
           </div>
           <div class="confirm-foot">
-            <button class="btn btn-ghost" data-answer="no">${esc(cancelText)}</button>
-            <button class="btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}" data-answer="yes">${esc(confirmText)}</button>
+            <button type="button" class="btn btn-ghost" data-answer="no">${esc(cancelText)}</button>
+            <button type="submit" class="btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}" data-answer="yes">${esc(confirmText)}</button>
           </div>
-        </div>`;
+        </form>`;
+
+      const form = el.querySelector('form');
+      const textBox = el.querySelector('.dialog-field input');
+      const errorBox = el.querySelector('.dialog-error');
+      const yesBtn = el.querySelector('[data-answer="yes"]');
+      let busy = false;
 
       const finish = (answer) => {
         document.removeEventListener('keydown', onKey, true);
@@ -94,21 +112,48 @@
         lastFocus?.focus?.();
         resolve(answer);
       };
+      const cancel = () => !busy && finish(input ? null : false);
       const onKey = (e) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation(); // don't let the global Esc handler close other modals
-        finish(false);
+        cancel();
       };
+      const showError = (msg) => {
+        errorBox.textContent = msg;
+        errorBox.hidden = false;
+        textBox.focus();
+      };
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        if (!input) return finish(true);
+        const value = textBox.value.trim();
+        if (!value) return showError(`${input.label} cannot be empty.`);
+        if (!onSubmit) return finish(value);
+        busy = true;
+        yesBtn.disabled = true;
+        yesBtn.textContent = 'Saving…';
+        try {
+          finish(await onSubmit(value));
+        } catch (err) {
+          busy = false;
+          yesBtn.disabled = false;
+          yesBtn.textContent = confirmText;
+          showError(err.message);
+        }
+      });
       el.addEventListener('click', (e) => {
-        if (e.target === el) return finish(false);
-        const btn = e.target.closest('[data-answer]');
-        if (btn) finish(btn.dataset.answer === 'yes');
+        if (e.target === el || e.target.closest('[data-answer="no"]')) cancel();
       });
       document.addEventListener('keydown', onKey, true);
       document.body.append(el);
-      el.querySelector('[data-answer="yes"]').focus();
+      if (textBox) { textBox.focus(); textBox.select(); } else yesBtn.focus();
     });
   }
+
+  /** Styled yes/no question. Resolves true on confirm, false otherwise. */
+  const confirmDialog = (opts) => openDialog({ ...opts, input: null, onSubmit: null });
 
   // ---------- setup ----------
   $('#newPath').value = store.get('newPath', '');
@@ -420,19 +465,20 @@
   }
 
   // Detail tiles shown on both sides of a Compare result: the "Match by" fields plus a few extras.
-  // `cmp` is the matcher's same/diff label, `rule` the Match-by rule it belongs to.
+  // `cmp` is the matcher's same/diff label, `rule` the Match-by rule it belongs to,
+  // `edit` how the value is changed in the PDF: 'text' (popup), 'date' (calendar) or none.
   const PERSON_FIELDS = [
-    { label: 'Given Name', key: 'givenName', cmp: 'Given Name', rule: 'givenName' },
-    { label: 'Surname', key: 'surname', cmp: 'Surname', rule: 'surname' },
-    { label: 'Passport', key: 'passportNo', cmp: 'Passport', rule: 'passport', mono: true },
-    { label: 'NID / BRN', key: 'nid', cmp: 'NID', rule: 'nid', mono: true },
-    { label: 'Mobile', key: 'mobile', cmp: 'Mobile', rule: 'phone', mono: true },
-    { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true },
-    { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true },
-    { label: 'App. ID', key: 'applicationId', mono: true },
-    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email' },
+    { label: 'Given Name', key: 'givenName', cmp: 'Given Name', rule: 'givenName', edit: 'text' },
+    { label: 'Surname', key: 'surname', cmp: 'Surname', rule: 'surname', edit: 'text' },
+    { label: 'Passport', key: 'passportNo', cmp: 'Passport', rule: 'passport', mono: true, edit: 'text' },
+    { label: 'NID / BRN', key: 'nid', cmp: 'NID', rule: 'nid', mono: true, edit: 'text', inputmode: 'numeric' },
+    { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true, edit: 'text', inputmode: 'tel' },
+    { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true, edit: 'date' },
+    { label: 'App. ID', key: 'applicationId', mono: true }, // not editable: the barcode encodes it
+    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', edit: 'text', inputmode: 'email' },
     { label: 'Web Registration Date', key: 'registrationDate', mono: true, regdate: true },
   ];
+  const fieldDef = (key) => PERSON_FIELDS.find((f) => f.key === key);
 
   /** 'reason' (matched on this field) | 'same' | 'diff' | '' for one tile of an old-archive match. */
   function tileState(f, m) {
@@ -454,14 +500,22 @@
     return st.left === 0 ? 'Expires today' : `${st.left} day${st.left === 1 ? '' : 's'} left`;
   }
 
-  /** The edit button for a tile: a calendar that rewrites the PDF for the registration date, else a plain pencil. */
+  /** The edit control for a tile: a calendar for dates, a pencil for text, nothing for read-only fields. */
   function tileEditButton(f, v, editPath) {
-    if (f.regdate && editPath) {
-      const p = esc(editPath);
-      return `<button class="kv-btn" data-act="regdate" data-path="${p}" title="Change this date in the PDF" aria-label="Change web registration date">${ICONS.calendar}</button>
+    if (!editPath) return '';
+    const p = esc(editPath);
+    if (f.regdate) {
+      return `<button class="kv-btn" data-act="pick-date" title="Change this date in the PDF" aria-label="Change web registration date">${ICONS.calendar}</button>
             <input type="date" class="regdate-input" data-path="${p}" value="${toIsoDate(v)}" tabindex="-1" aria-label="New web registration date">`;
     }
-    return `<button class="kv-btn" data-act="edit-value" title="Edit ${esc(f.label)}" aria-label="Edit ${esc(f.label)}">${ICONS.edit}</button>`;
+    if (f.edit === 'date') {
+      return `<button class="kv-btn" data-act="pick-date" title="Change ${esc(f.label)} in the PDF" aria-label="Change ${esc(f.label)}">${ICONS.calendar}</button>
+            <input type="date" class="field-date-input" data-path="${p}" data-field="${f.key}" value="${toIsoDate(v)}" tabindex="-1" aria-label="New ${esc(f.label)}">`;
+    }
+    if (f.edit === 'text') {
+      return `<button class="kv-btn" data-act="edit-value" data-path="${p}" data-field="${f.key}" title="Edit ${esc(f.label)} in the PDF" aria-label="Edit ${esc(f.label)}">${ICONS.edit}</button>`;
+    }
+    return '';
   }
 
   /**
@@ -482,13 +536,11 @@
       const shown = !v ? '—' : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
       const copyBtn = v ? `<button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>` : '';
       const editBtn = v || (f.regdate && editPath) ? tileEditButton(f, v, editPath) : '';
-      // The registration date's buttons stay visible so the calendar is easy to find.
-      const pinned = f.regdate && editPath ? 'pinned' : '';
-      const actions = copyBtn || editBtn ? `<div class="kv-actions ${pinned}">${copyBtn}${editBtn}</div>` : '';
+      const actions = copyBtn || editBtn ? `<div class="kv-actions">${copyBtn}${editBtn}</div>` : '';
       return `
-        <div class="kv ${v ? '' : 'empty'} ${state} ${regClass} ${pinned ? 'has-pinned' : ''}"${title}>
-          <div class="kv-label">${icon}${f.label}</div>
-          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note">${note}</div>` : ''}${actions}
+        <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass}"${title}>
+          <div class="kv-head"><div class="kv-label">${icon}${f.label}</div>${actions}</div>
+          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note">${note}</div>` : ''}
         </div>`;
     }).join('');
     return `<div class="kv-grid">${tiles}</div>`;
@@ -567,8 +619,9 @@
       catch { toast(p, 'info', 6000); }
     } else if (btn.dataset.act === 'copy-value') {
       await copyTileValue(btn);
+    } else if (btn.dataset.act === 'edit-value') {
+      await editField(btn.dataset.path, btn.dataset.field);
     }
-    // 'edit-value' has no action yet: the icon is shown, editing comes later.
   });
 
   /** Copies text; falls back to a hidden textarea where the Clipboard API is blocked. Returns success. */
@@ -921,7 +974,7 @@
     const cells = ANALYZE_COLS.map(([k, label, mono]) => {
       const v = analyzeValue(d, k);
       return `
-      <div class="datum ${v ? '' : 'empty'} ${k === 'registrationDate' ? 'editable ' + regClass : ''}">
+      <div class="datum ${v ? '' : 'no-value'} ${k === 'registrationDate' ? 'editable ' + regClass : ''}">
         <div class="datum-label">${label}</div>
         <div class="datum-value ${mono ? 'mono' : ''}">${v ? esc(v) : '—'}</div>${k === 'registrationDate' ? regDateEditor(r) : ''}
       </div>`;
@@ -959,11 +1012,15 @@
     analyzeFilterTimer = setTimeout(() => state.analyze && renderAnalyze(), 120);
   });
 
-  // ---------- edit web registration date ----------
+  // ---------- editing PDF values (registration date, other fields) ----------
+  const NAME_FIELDS = ['givenName', 'surname'];
+  const EDIT_NOTE = "A backup of the original is saved in the app's .cache/backups folder.";
+
+  // Calendar buttons open the hidden date input that sits in the same tile.
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-act="regdate"]');
+    const btn = e.target.closest('[data-act="regdate"], [data-act="pick-date"]');
     if (!btn) return;
-    const input = btn.closest('.datum, .kv').querySelector('.regdate-input');
+    const input = btn.closest('.datum, .kv').querySelector('input[type="date"]');
     try { input.showPicker(); } catch { input.focus(); input.click(); }
   });
 
@@ -982,19 +1039,31 @@
     return null;
   }
 
+  async function postJson(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || `Server error (${res.status})`);
+    return out;
+  }
+
+  /** "2026-11-28" -> "28 Nov 2026" for dialogs. */
+  function isoLabel(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  // Web registration date: rewrites the margin line and the signature date.
   document.addEventListener('change', async (e) => {
     const input = e.target.closest('.regdate-input');
     if (!input || !input.value) return;
     const path = input.dataset.path;
     const row = findEditableRecord(path);
     if (!row) return;
-    const [y, m, d] = input.value.split('-').map(Number);
-    const label = new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const ok = await confirmDialog({
       title: 'Change web registration date?',
       message: 'Both dates printed in this PDF will be rewritten.',
-      details: [['Current date', row.data.registrationDate || '—'], ['New date', label], ['File', row.name]],
-      note: "A backup of the original is saved in the app's .cache/backups folder.",
+      details: [['Current date', row.data.registrationDate || '—'], ['New date', isoLabel(input.value)], ['File', row.name]],
+      note: EDIT_NOTE,
       confirmText: 'Change date',
       icon: ICONS.calendar,
     });
@@ -1005,15 +1074,8 @@
     const card = input.closest('article');
     card?.classList.add('saving');
     try {
-      const res = await fetch('/api/registration-date', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, date: input.value }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error || `Server error (${res.status})`);
-      if (state.analyze?.rows.some((r) => r.path === path)) applyRegistrationDate(path, out.registrationDate);
-      if (compareHasPath(path)) applyCompareRegistrationDate(path, out.registrationDate);
+      const out = await postJson('/api/registration-date', { path, date: input.value });
+      await applyRecordPatch(path, { registrationDate: out.registrationDate });
       const sig = { updated: 'and signature date updated', added: 'updated, signature date added' }[out.signatureDate] || 'updated (no signature date line found)';
       toast(`Date set to ${out.registrationDate}: margin line ${sig}.`, 'success');
     } catch (err) {
@@ -1023,8 +1085,75 @@
     }
   });
 
-  function applyRegistrationDate(path, registrationDate) {
-    const update = (r) => (r.path === path ? { ...r, data: { ...r.data, registrationDate } } : r);
+  // Date of birth (and any other calendar field): pick a date, confirm, save.
+  document.addEventListener('change', async (e) => {
+    const input = e.target.closest('.field-date-input');
+    if (!input || !input.value) return;
+    const { path, field } = input.dataset;
+    const row = findEditableRecord(path);
+    const def = fieldDef(field);
+    if (!row || !def) return;
+    const ok = await confirmDialog({
+      title: `Change ${def.label.toLowerCase()}?`,
+      message: `The ${def.label.toLowerCase()} printed in this PDF will be rewritten.`,
+      details: [['Current', row.data[field] || '—'], ['New', isoLabel(input.value)], ['File', row.name]],
+      note: EDIT_NOTE,
+      confirmText: 'Change date',
+      icon: ICONS.calendar,
+    });
+    if (!ok) {
+      input.value = toIsoDate(row.data[field]);
+      return;
+    }
+    const card = input.closest('article');
+    card?.classList.add('saving');
+    try {
+      const out = await saveField(path, field, input.value);
+      toast(`${def.label} set to ${out.value}.`, 'success');
+    } catch (err) {
+      card?.classList.remove('saving');
+      input.value = toIsoDate(row.data[field]);
+      toast(`Could not change ${def.label.toLowerCase()}: ${err.message}`, 'error', 6000);
+    }
+  });
+
+  /** Pencil button: popup with the current value; saving rewrites the PDF. */
+  async function editField(path, field) {
+    const row = findEditableRecord(path);
+    const def = fieldDef(field);
+    if (!row || !def) return;
+    const out = await openDialog({
+      title: `Edit ${def.label.toLowerCase()}`,
+      message: `This changes the ${def.label.toLowerCase()} printed in the PDF.`,
+      details: [['File', row.name]],
+      input: { label: `New ${def.label.toLowerCase()}`, value: row.data[field] || '', inputmode: def.inputmode },
+      note: NAME_FIELDS.includes(field)
+        ? `${EDIT_NOTE} The name under the barcode is not changed.`
+        : EDIT_NOTE,
+      confirmText: 'Save',
+      icon: ICONS.edit,
+      onSubmit: (value) => saveField(path, field, value),
+    });
+    if (out) toast(`${def.label} set to ${out.value}.`, 'success');
+  }
+
+  /** Saves one field to the PDF and updates every card that shows the file. Throws on failure. */
+  async function saveField(path, field, value) {
+    const out = await postJson('/api/edit-field', { path, field, value });
+    const patch = { [field]: out.value };
+    if (NAME_FIELDS.includes(field)) patch.fullName = out.data?.fullName;
+    await applyRecordPatch(path, patch);
+    return out;
+  }
+
+  /** Applies changed values for one file to the Analyzer and Compare views. */
+  async function applyRecordPatch(path, patch) {
+    if (state.analyze?.rows.some((r) => r.path === path)) applyAnalyzePatch(path, patch);
+    if (compareHasPath(path)) await applyComparePatch(path, patch);
+  }
+
+  function applyAnalyzePatch(path, patch) {
+    const update = (r) => (r.path === path ? { ...r, data: { ...r.data, ...patch } } : r);
     state.analyze = { ...state.analyze, rows: state.analyze.rows.map(update) };
     state.analyzeList = (state.analyzeList || []).map(update);
     const card = $$('#analyzeList article[data-row-path]').find((el) => el.dataset.rowPath === path);
@@ -1033,13 +1162,30 @@
     updateAnalyzeCounts();
   }
 
-  /** Updates the date wherever the file appears (as a new application or an old match) and redraws those cards. */
-  function applyCompareRegistrationDate(path, registrationDate) {
-    const fix = (rec) => (rec.path === path ? { ...rec, data: { ...rec.data, registrationDate } } : rec);
-    const update = (r) => ({ ...r, record: fix(r.record), matches: r.matches.map((m) => ({ ...m, record: fix(m.record) })) });
-    state.data = { ...state.data, results: state.data.results.map(update) };
-    state.filtered = (state.filtered || []).map((r) => (r.record ? update(r) : r));
-    const byPath = new Map(state.data.results.map((r) => [r.record.path, r]));
+  /**
+   * Updates the file wherever it appears in Compare (as a new application or
+   * an old match), re-checks same/different for those cards, and redraws them.
+   */
+  async function applyComparePatch(path, patch) {
+    const fix = (rec) => (rec.path === path ? { ...rec, data: { ...rec.data, ...patch } } : rec);
+    let results = state.data.results.map((r) => ({ ...r, record: fix(r.record), matches: r.matches.map((m) => ({ ...m, record: fix(m.record) })) }));
+
+    const touched = results.filter((r) => r.matches.length && compareRecords(r).some((rec) => rec.path === path));
+    const pairs = touched.flatMap((r) => r.matches.map((m) => ({ a: r.record.data, b: m.record.data })));
+    if (pairs.length) {
+      try {
+        const { results: checks } = await postJson('/api/compare-fields', { pairs });
+        let i = 0;
+        const rechecked = new Map(touched.map((r) => [r.record.path, { ...r, matches: r.matches.map((m) => ({ ...m, ...checks[i++] })) }]));
+        results = results.map((r) => rechecked.get(r.record.path) || r);
+      } catch {
+        toast('Saved, but the same/different marks could not be refreshed. Run Compare again to update them.', 'info', 6000);
+      }
+    }
+
+    const byPath = new Map(results.map((r) => [r.record.path, r]));
+    state.data = { ...state.data, results };
+    state.filtered = (state.filtered || []).map((r) => (r.record ? byPath.get(r.record.path) || r : r));
     for (const card of $$('article.result[data-row-path]')) {
       const result = byPath.get(card.dataset.rowPath);
       if (result && compareRecords(result).some((rec) => rec.path === path)) card.outerHTML = resultHtml(result);

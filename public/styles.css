@@ -395,24 +395,29 @@ input { font: inherit; color: inherit; }
   border-radius: 6px;
   margin-bottom: 4px;
 }
-.kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
 .kv { position: relative; padding: 8px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); min-width: 0; }
-/* Copy / edit buttons appear on hover (or keyboard focus) over a box that has a value. */
-.kv-actions { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
-.kv:hover .kv-actions, .kv:focus-within .kv-actions { opacity: 1; }
-.kv-actions.pinned { opacity: 1; }
-/* Date box: buttons sit beside the date (not the label) so the label stays on one line. */
-.kv.has-pinned .kv-actions { top: auto; bottom: 7px; }
-.kv.has-pinned .kv-value, .kv.has-pinned .kv-note { padding-right: 56px; }
-.kv-btn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text-2); cursor: pointer; }
-.kv-btn:hover { color: var(--primary); border-color: var(--primary); }
-.kv-btn.done { color: var(--green); border-color: var(--green); }
-.kv-btn svg { width: 13px; height: 13px; }
+/* Label row: the label on the left, the always-visible copy / edit buttons on the right. */
+.kv-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.kv-head .kv-label { min-width: 0; }
+.kv-actions { display: flex; gap: 3px; flex: none; margin: -4px -5px -4px 0; } /* negative margins keep the row as short as the label */
+.kv-btn {
+  width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; cursor: pointer;
+  border: 1px solid transparent; transition: background .12s, color .12s, transform .12s;
+}
+.kv-btn svg { width: 12px; height: 12px; }
+.kv-btn:hover { transform: translateY(-1px); color: #fff; }
+/* copy = blue, edit (pencil / calendar) = purple */
+.kv-btn[data-act="copy-value"] { color: var(--sky); background: var(--sky-soft); border-color: color-mix(in srgb, var(--sky) 30%, transparent); }
+.kv-btn[data-act="copy-value"]:hover { background: var(--sky); }
+.kv-btn[data-act="edit-value"], .kv-btn[data-act="pick-date"] { color: var(--primary); background: var(--primary-soft); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
+.kv-btn[data-act="edit-value"]:hover, .kv-btn[data-act="pick-date"]:hover { background: var(--primary); }
+.kv-btn.done, .kv-btn.done:hover { color: #fff; background: var(--green); border-color: var(--green); }
 .kv-label { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .kv-label svg { width: 11px; height: 11px; flex: none; }
 .kv-value { font-weight: 650; font-size: 13px; margin-top: 2px; word-break: break-word; }
 .kv-value.mono { font-family: var(--mono); font-weight: 500; font-size: 12.5px; }
-.kv.empty .kv-value { color: var(--muted); font-weight: 400; }
+.kv.no-value .kv-value { color: var(--muted); font-weight: 400; }
 .kv.same .kv-label { color: var(--green); }
 .kv.reason { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: var(--primary-soft); }
 .kv.reason .kv-label { color: var(--primary); }
@@ -593,6 +598,10 @@ input { font: inherit; color: inherit; }
 .confirm-details dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .confirm-text .confirm-note { margin-top: 12px; font-size: 12px; color: var(--muted); }
 .confirm-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 22px 20px; }
+.dialog-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.dialog-field input { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; outline: none; }
+.dialog-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.dialog-error { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--red-soft); color: var(--red); font-size: 12.5px; font-weight: 600; }
 .browser-path { display: flex; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
 .browser-path input {
   flex: 1;
@@ -723,7 +732,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
 .chip.static { cursor: default; padding-left: 10px; }
 .chip.static:hover { border-color: var(--border); background: var(--surface-solid); color: var(--text-2); transform: none; }
 .analyze-toolbar { margin-top: 0; }
-.datum.empty .datum-value { color: var(--muted); font-weight: 400; }
+.datum.no-value .datum-value { color: var(--muted); font-weight: 400; }
 
 /* registration age: expired (30+ days) tints the whole card, expiring (<5 days left) just the date */
 .card.found.expired {
@@ -740,7 +749,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
 }
 .datum-edit:hover { color: var(--primary); border-color: var(--primary); }
 .datum-edit svg { width: 15px; height: 15px; }
-.regdate-input { position: absolute; top: 36px; right: 8px; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.regdate-input, .field-date-input { position: absolute; top: 36px; right: 8px; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .card.saving { opacity: .55; pointer-events: none; transition: opacity .2s; }
 .datum.expired { border-color: color-mix(in srgb, var(--red) 45%, transparent); background: var(--red-soft); }
 .datum.expired .datum-label, .datum.expired .datum-value { color: var(--red); }
@@ -808,6 +817,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
 }
 @media (max-width: 760px) {
   .topbar, .container { padding-left: 16px; padding-right: 16px; }
+  .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } /* 4 tabs do not fit on one phone row */
   .mode { padding: 0 8px; font-size: 12.5px; }
   .dup-items, .dup-items.cols-2, .dup-items.cols-3 { grid-template-columns: minmax(0, 1fr); }
   .search-input-wrap { flex-wrap: wrap; padding: 8px 8px 8px 14px; }
