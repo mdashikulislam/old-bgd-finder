@@ -478,6 +478,12 @@ input { font: inherit; color: inherit; }
 .matches.new-side { border-right: 1px solid var(--border); }
 .card-badge { margin: 0; flex: none; align-self: flex-start; white-space: nowrap; padding: 4px 9px; border-radius: 7px; }
 .card-badges { display: flex; gap: 6px; flex: none; align-self: flex-start; }
+.make-primary-btn {
+  cursor: pointer; font: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--primary); background: transparent; border: 1px dashed color-mix(in srgb, var(--primary) 60%, transparent);
+  transition: background .12s, color .12s, border-color .12s;
+}
+.make-primary-btn:hover { color: #fff; border-style: solid; border-color: transparent; background: linear-gradient(135deg, var(--primary), var(--primary-2)); }
 .primary-badge { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; box-shadow: 0 4px 12px rgba(91, 91, 240, 0.3); }
 .match {
   border: 1px solid var(--border);

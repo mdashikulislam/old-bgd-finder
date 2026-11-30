@@ -597,9 +597,13 @@
     ? '<span class="side-tag card-badge primary-badge" title="File name contains --pp">Primary</span>'
     : '');
 
+  /** Shown instead of the Primary badge when an old match is primary (--pp) but the new application is not yet. */
+  const makePrimaryButton = (rec) => `<button class="side-tag card-badge make-primary-btn" data-act="make-primary" data-path="${esc(rec.path)}" title="Rename the file to add --pp">Make Primary</button>`;
+
   function resultHtml(r) {
     const d = r.record.data || {};
     const has = r.matches.length > 0;
+    const oldIsPrimary = r.matches.some((m) => PRIMARY_FILE_RE.test(m.record.name || ''));
     // Same grey panel + white card as the old-archive side, so both halves read alike.
     const person = `
       <div class="matches new-side">
@@ -610,7 +614,7 @@
               <div class="match-name">${esc(d.fullName || 'Unknown name')}</div>
               <div class="match-sub">${esc([d.gender, d.registrationDate && 'Registered ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
             </div>
-            <div class="card-badges">${primaryBadge(r.record.name)}<span class="side-tag card-badge tone-green">New application</span></div>
+            <div class="card-badges">${primaryBadge(r.record.name) || (oldIsPrimary ? makePrimaryButton(r.record) : "")}<span class="side-tag card-badge tone-green">New application</span></div>
           </div>
           ${fieldsHtml(d, null, r.record.path, r.matches[0])}
           ${fileRow(r.record)}
@@ -674,6 +678,8 @@
       await editField(btn.dataset.path, btn.dataset.field);
     } else if (btn.dataset.act === 'sync-value') {
       await syncField(btn);
+    } else if (btn.dataset.act === 'make-primary') {
+      await makePrimary(btn);
     }
   });
 
@@ -1217,6 +1223,62 @@
     } catch (err) {
       card?.classList.remove('saving');
       toast(`Could not copy ${def.label.toLowerCase()}: ${err.message}`, 'error', 6000);
+    }
+  }
+
+  /** "X.pdf" -> "X--pp.pdf", matching the server's rename. */
+  const primaryName = (name) => name.replace(/(\.[^.]+)?$/, (ext) => `--pp${ext}`);
+
+  /** Make Primary button: renames the file to add --pp after a confirm. */
+  async function makePrimary(btn) {
+    const path = btn.dataset.path;
+    const row = findEditableRecord(path);
+    if (!row) return;
+    const ok = await confirmDialog({
+      title: 'Make this the primary file?',
+      message: 'The file will be renamed to end with --pp. Nothing inside the PDF changes.',
+      change: {
+        before: { label: 'Current name', value: row.name },
+        after: { label: 'New name', value: primaryName(row.name) },
+      },
+      confirmText: 'Make Primary',
+      icon: ICONS.check,
+    });
+    if (!ok) return;
+    const card = btn.closest('article');
+    card?.classList.add('saving');
+    try {
+      const out = await postJson('/api/make-primary', { path });
+      applyRename(path, out.path, out.name);
+      toast(`Renamed to ${out.name}.`, 'success');
+    } catch (err) {
+      card?.classList.remove('saving');
+      toast(`Could not make it primary: ${err.message}`, 'error', 6000);
+    }
+  }
+
+  /** Points every view at the renamed file and redraws the cards that show it. */
+  function applyRename(oldPath, newPath, newName) {
+    const fix = (rec) => (rec.path === oldPath ? { ...rec, path: newPath, name: newName } : rec);
+    const fixResult = (r) => (r.record ? { ...r, record: fix(r.record), matches: r.matches.map((m) => ({ ...m, record: fix(m.record) })) } : r);
+    if (state.data) {
+      const results = state.data.results.map(fixResult);
+      state.data = { ...state.data, results };
+      state.filtered = (state.filtered || []).map(fixResult);
+      for (const card of $$('article.result[data-row-path]')) {
+        const key = card.dataset.rowPath === oldPath ? newPath : card.dataset.rowPath;
+        const result = results.find((x) => x.record.path === key);
+        if (result && compareRecords(result).some((rec) => rec.path === newPath)) card.outerHTML = resultHtml(result);
+      }
+      $('#countPrimary').textContent = results.filter(isPrimaryResult).length;
+    }
+    if (state.analyze?.rows.some((r) => r.path === oldPath)) {
+      const fixRow = (r) => (r.path === oldPath ? { ...r, path: newPath, name: newName } : r);
+      state.analyze = { ...state.analyze, rows: state.analyze.rows.map(fixRow) };
+      state.analyzeList = (state.analyzeList || []).map(fixRow);
+      const card = $$('#analyzeList article[data-row-path]').find((el) => el.dataset.rowPath === oldPath);
+      const row = state.analyze.rows.find((r) => r.path === newPath);
+      if (card && row) card.outerHTML = analyzeCardHtml(row, Number(card.dataset.index));
     }
   }
 

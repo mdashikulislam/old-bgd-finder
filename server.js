@@ -543,6 +543,29 @@ app.post('/api/edit-field', async (req, res) => {
 });
 
 // Re-runs the field-by-field comparison after an edit: { pairs: [{ a, b }] } -> [{ same, diff }].
+// Marks a file as the primary copy by adding "--pp" before its extension:
+// "X.pdf" -> "X--pp.pdf". Never overwrites an existing file.
+const PRIMARY_MARK = '--pp';
+app.post('/api/make-primary', async (req, res) => {
+  try {
+    assertNoScan();
+    const file = knownPath(req.body?.path);
+    const ext = path.extname(file);
+    const base = path.basename(file, ext);
+    if (base.toLowerCase().includes(PRIMARY_MARK)) throw new Error('This file is already marked primary.');
+    const target = path.join(path.dirname(file), `${base}${PRIMARY_MARK}${ext}`);
+    const taken = await fsp.stat(target).then(() => true, () => false);
+    if (taken) throw new Error(`A file named ${path.basename(target)} already exists in this folder.`);
+    await fsp.rename(file, target);
+    knownFiles.delete(file);
+    knownFiles.add(target);
+    res.json({ ok: true, path: target, name: path.basename(target), folder: path.dirname(target) });
+  } catch (err) {
+    console.error('make-primary failed:', err);
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 app.post('/api/compare-fields', (req, res) => {
   const pairs = req.body?.pairs;
   if (!Array.isArray(pairs) || pairs.length > MAX_COMPARE_PAIRS) return res.status(400).json({ error: 'Invalid request.' });
