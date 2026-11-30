@@ -396,11 +396,15 @@
     const { results, errors } = state.data;
     $('#countMatched').textContent = results.filter((r) => r.matches.length).length;
     $('#countUnmatched').textContent = results.filter((r) => !r.matches.length).length;
+    $('#countPrimary').textContent = results.filter(isPrimaryResult).length;
     $('#countErrors').textContent = errors.length;
     $('#countAll').textContent = results.length;
     $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === state.tab));
     applyFilter();
   }
+
+  /** A result shows a "Primary" badge: its new file or one of its old matches has --pp in the name. */
+  const isPrimaryResult = (r) => [r.record, ...r.matches.map((m) => m.record)].some((rec) => PRIMARY_FILE_RE.test(rec.name || ''));
 
   function searchable(r) {
     const parts = [r.record.path];
@@ -416,8 +420,13 @@
     if (state.tab === 'errors') {
       list = state.data.errors.filter((e) => !q || e.path.toLowerCase().includes(q));
     } else {
-      list = state.data.results.filter((r) =>
-        state.tab === 'all' ? true : state.tab === 'matched' ? r.matches.length : !r.matches.length);
+      const inTab = {
+        all: () => true,
+        matched: (r) => r.matches.length > 0,
+        unmatched: (r) => !r.matches.length,
+        primary: isPrimaryResult,
+      }[state.tab] || (() => true);
+      list = state.data.results.filter(inTab);
       if (q) list = list.filter((r) => searchable(r).includes(q));
     }
     state.filtered = list;
