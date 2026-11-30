@@ -401,18 +401,18 @@ input { font: inherit; color: inherit; }
 .kv-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .kv-head .kv-label { min-width: 0; }
 .kv-actions { display: flex; gap: 3px; flex: none; margin: -4px -5px -4px 0; } /* negative margins keep the row as short as the label */
+/* Plain coloured icons: no background, no border. copy = blue, sync = amber, edit (pencil / calendar) = purple */
 .kv-btn {
-  width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; cursor: pointer;
-  border: 1px solid transparent; transition: background .12s, color .12s, transform .12s;
+  width: 20px; height: 20px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  border: 0; background: none; transition: transform .12s, filter .12s;
 }
-.kv-btn svg { width: 12px; height: 12px; }
-.kv-btn:hover { transform: translateY(-1px); color: #fff; }
-/* copy = blue, edit (pencil / calendar) = purple */
-.kv-btn[data-act="copy-value"] { color: var(--sky); background: var(--sky-soft); border-color: color-mix(in srgb, var(--sky) 30%, transparent); }
-.kv-btn[data-act="copy-value"]:hover { background: var(--sky); }
-.kv-btn[data-act="edit-value"], .kv-btn[data-act="pick-date"] { color: var(--primary); background: var(--primary-soft); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
-.kv-btn[data-act="edit-value"]:hover, .kv-btn[data-act="pick-date"]:hover { background: var(--primary); }
-.kv-btn.done, .kv-btn.done:hover { color: #fff; background: var(--green); border-color: var(--green); }
+.kv-btn svg { width: 14px; height: 14px; }
+.kv-btn:hover { transform: scale(1.18); filter: brightness(0.85); }
+.kv-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-radius: 4px; }
+.kv-btn[data-act="copy-value"] { color: var(--sky); }
+.kv-btn[data-act="sync-value"] { color: var(--amber); }
+.kv-btn[data-act="edit-value"], .kv-btn[data-act="pick-date"] { color: var(--primary); }
+.kv-btn.done, .kv-btn.done:hover { color: var(--green); }
 .kv-label { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .kv-label svg { width: 11px; height: 11px; flex: none; }
 .kv-value { font-weight: 650; font-size: 13px; margin-top: 2px; word-break: break-word; }
@@ -477,6 +477,8 @@ input { font: inherit; color: inherit; }
 .matches { padding: 20px; display: flex; flex-direction: column; gap: 12px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
 .matches.new-side { border-right: 1px solid var(--border); }
 .card-badge { margin: 0; flex: none; align-self: flex-start; white-space: nowrap; padding: 4px 9px; border-radius: 7px; }
+.card-badges { display: flex; gap: 6px; flex: none; align-self: flex-start; }
+.primary-badge { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; box-shadow: 0 4px 12px rgba(91, 91, 240, 0.3); }
 .match {
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -597,6 +599,21 @@ input { font: inherit; color: inherit; }
 .confirm-details dt { color: var(--muted); font-weight: 500; }
 .confirm-details dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .confirm-text .confirm-note { margin-top: 12px; font-size: 12px; color: var(--muted); }
+/* Before → after cards (e.g. the sync popup) */
+.dialog-change { display: flex; flex-direction: column; align-items: stretch; margin-top: 14px; }
+.change-card { padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border); min-width: 0; }
+.change-card.before { background: var(--surface-2); }
+.change-card.after { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 45%, transparent); box-shadow: 0 6px 18px color-mix(in srgb, var(--green) 14%, transparent); }
+.change-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.change-card.after .change-label { color: var(--green); }
+.change-value { margin-top: 3px; font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
+.change-card.before .change-value { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.8; }
+.change-blank { color: var(--muted); font-style: italic; font-weight: 500; text-decoration: none; display: inline-block; }
+.change-file { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-family: var(--mono); font-size: 11px; color: var(--text-2); min-width: 0; }
+.change-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.change-file svg { width: 13px; height: 13px; flex: none; color: var(--red); }
+.change-arrow { align-self: center; width: 28px; height: 28px; margin: -6px 0; z-index: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface-solid); border: 1px solid var(--border); color: var(--muted); box-shadow: var(--shadow); }
+.change-arrow svg { width: 14px; height: 14px; }
 .confirm-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 22px 20px; }
 .dialog-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .dialog-field input { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; outline: none; }

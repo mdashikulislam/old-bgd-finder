@@ -12,6 +12,8 @@
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
     external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    arrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+    sync: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>',
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -63,12 +65,15 @@
    * (or the value itself), or null when cancelled. If `onSubmit` throws, its
    * message is shown in the dialog and the dialog stays open.
    * Esc, Cancel or a click outside cancels; Enter confirms.
+   * `change` shows a before → after card pair instead of a plain details list.
    * @param {{ title: string, message?: string, details?: [string, string][], note?: string,
-   *           confirmText?: string, cancelText?: string, tone?: 'primary'|'danger', icon?: string,
+   *           confirmText?: string, cancelText?: string, tone?: 'primary'|'danger'|'amber', icon?: string,
+   *           change?: { before: ChangeSide, after: ChangeSide },
    *           input?: { label: string, value?: string, inputmode?: string },
    *           onSubmit?: (value: string) => Promise<unknown> }} opts
+   * @typedef {{ label: string, value: string, file?: string }} ChangeSide
    */
-  function openDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn, input = null, onSubmit = null }) {
+  function openDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn, change = null, input = null, onSubmit = null }) {
     return new Promise((resolve) => {
       const lastFocus = document.activeElement;
       const el = document.createElement('div');
@@ -85,11 +90,12 @@
       el.innerHTML = `
         <form class="modal-card confirm-card" novalidate>
           <div class="confirm-body">
-            <div class="confirm-icon ${tone === 'danger' ? 'tone-red' : 'tone-primary'}">${icon}</div>
+            <div class="confirm-icon ${{ danger: 'tone-red', amber: 'tone-amber' }[tone] || 'tone-primary'}">${icon}</div>
             <div class="confirm-text">
               <h3 id="dialogTitle">${esc(title)}</h3>
               ${message ? `<p>${esc(message)}</p>` : ''}
               ${details.length ? `<dl class="confirm-details">${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+              ${change ? changeHtml(change) : ''}
               ${field}
               ${note ? `<p class="confirm-note">${esc(note)}</p>` : ''}
             </div>
@@ -150,6 +156,22 @@
       document.body.append(el);
       if (textBox) { textBox.focus(); textBox.select(); } else yesBtn.focus();
     });
+  }
+
+  /** Before → after cards for a dialog: the current value struck out, the new one highlighted. */
+  function changeHtml({ before, after }) {
+    const side = (cls, s) => `
+      <div class="change-card ${cls}">
+        <div class="change-label">${esc(s.label)}</div>
+        <div class="change-value">${s.value ? esc(s.value) : '<span class="change-blank">(blank)</span>'}</div>
+        ${s.file ? `<div class="change-file">${ICONS.pdf}<span>${esc(s.file)}</span></div>` : ''}
+      </div>`;
+    return `
+      <div class="dialog-change">
+        ${side('before', before)}
+        <div class="change-arrow" aria-hidden="true">${ICONS.arrowDown}</div>
+        ${side('after', after)}
+      </div>`;
   }
 
   /** Styled yes/no question. Resolves true on confirm, false otherwise. */
@@ -466,16 +488,17 @@
 
   // Detail tiles shown on both sides of a Compare result: the "Match by" fields plus a few extras.
   // `cmp` is the matcher's same/diff label, `rule` the Match-by rule it belongs to,
-  // `edit` how the value is changed in the PDF: 'text' (popup), 'date' (calendar) or none.
+  // `edit` how the value is changed in the PDF: 'text' (popup), 'date' (calendar) or none;
+  // `sync` offers copying the old file's value into the new application when they differ.
   const PERSON_FIELDS = [
     { label: 'Given Name', key: 'givenName', cmp: 'Given Name', rule: 'givenName', edit: 'text' },
     { label: 'Surname', key: 'surname', cmp: 'Surname', rule: 'surname', edit: 'text' },
     { label: 'Passport', key: 'passportNo', cmp: 'Passport', rule: 'passport', mono: true, edit: 'text' },
     { label: 'NID / BRN', key: 'nid', cmp: 'NID', rule: 'nid', mono: true, edit: 'text', inputmode: 'numeric' },
-    { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true, edit: 'text', inputmode: 'tel' },
     { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true, edit: 'date' },
     { label: 'App. ID', key: 'applicationId', mono: true }, // not editable: the barcode encodes it
-    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', edit: 'text', inputmode: 'email' },
+    { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true, edit: 'text', inputmode: 'tel', sync: true },
+    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', edit: 'text', inputmode: 'email', sync: true },
     { label: 'Web Registration Date', key: 'registrationDate', mono: true, regdate: true },
   ];
   const fieldDef = (key) => PERSON_FIELDS.find((f) => f.key === key);
@@ -519,11 +542,23 @@
   }
 
   /**
+   * Sync button for a new-application tile: shown only for `sync` fields when the
+   * best old match has a value that is missing or different here. `syncFrom` is
+   * that match ({ record, diff }).
+   */
+  function syncButton(f, v, editPath, syncFrom) {
+    if (!f.sync || !editPath || !syncFrom) return '';
+    const oldValue = syncFrom.record.data?.[f.key];
+    if (!oldValue || (v && !syncFrom.diff.includes(f.cmp))) return '';
+    return `<button class="kv-btn" data-act="sync-value" data-path="${esc(editPath)}" data-field="${f.key}" data-value="${esc(oldValue)}" data-from="${esc(syncFrom.record.name)}" title="Copy ${esc(f.label)} from the old file: ${esc(oldValue)}" aria-label="Copy ${esc(f.label)} from the old file">${ICONS.sync}</button>`;
+  }
+
+  /**
    * Grid of label/value tiles. Pass the match `m` on the old-archive side to
    * mark each value as matched-on, same or different. `editPath` (the file
    * the tiles belong to) turns on editing of the registration date.
    */
-  function fieldsHtml(d, m = null, editPath = null) {
+  function fieldsHtml(d, m = null, editPath = null, syncFrom = null) {
     const tiles = PERSON_FIELDS.map((f) => {
       const v = d[f.key];
       const state = tileState(f, m);
@@ -535,8 +570,9 @@
       // Long emails wrap after the "@" rather than mid-word.
       const shown = !v ? '—' : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
       const copyBtn = v ? `<button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>` : '';
-      const editBtn = v || (f.regdate && editPath) ? tileEditButton(f, v, editPath) : '';
-      const actions = copyBtn || editBtn ? `<div class="kv-actions">${copyBtn}${editBtn}</div>` : '';
+      const editBtn = v || f.edit || (f.regdate && editPath) ? tileEditButton(f, v, editPath) : '';
+      const syncBtn = syncButton(f, v, editPath, syncFrom);
+      const actions = copyBtn || syncBtn || editBtn ? `<div class="kv-actions">${copyBtn}${syncBtn}${editBtn}</div>` : '';
       return `
         <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass}"${title}>
           <div class="kv-head"><div class="kv-label">${icon}${f.label}</div>${actions}</div>
@@ -545,6 +581,12 @@
     }).join('');
     return `<div class="kv-grid">${tiles}</div>`;
   }
+
+  // Files whose name contains "--pp" are the primary copy of an application.
+  const PRIMARY_FILE_RE = /--pp/i;
+  const primaryBadge = (fileName) => (PRIMARY_FILE_RE.test(fileName || '')
+    ? '<span class="side-tag card-badge primary-badge" title="File name contains --pp">Primary</span>'
+    : '');
 
   function resultHtml(r) {
     const d = r.record.data || {};
@@ -559,9 +601,9 @@
               <div class="match-name">${esc(d.fullName || 'Unknown name')}</div>
               <div class="match-sub">${esc([d.gender, d.registrationDate && 'Registered ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
             </div>
-            <span class="side-tag card-badge tone-green">New application</span>
+            <div class="card-badges">${primaryBadge(r.record.name)}<span class="side-tag card-badge tone-green">New application</span></div>
           </div>
-          ${fieldsHtml(d, null, r.record.path)}
+          ${fieldsHtml(d, null, r.record.path, r.matches[0])}
           ${fileRow(r.record)}
         </div>
       </div>`;
@@ -584,7 +626,7 @@
             <div class="match-name">${esc(d.fullName || 'Unknown')}</div>
             <div class="match-sub">${esc([d.gender, d.registrationDate && 'Applied ' + d.registrationDate].filter(Boolean).join(' · '))}</div>
           </div>
-          <span class="side-tag card-badge tone-primary">Found in old archive${total > 1 ? ` · ${i + 1} of ${total}` : ''}</span>
+          <div class="card-badges">${primaryBadge(m.record.name)}<span class="side-tag card-badge tone-primary">Found in old archive${total > 1 ? ` · ${i + 1} of ${total}` : ''}</span></div>
         </div>
         ${fieldsHtml(d, m, m.record.path)}
         ${fileRow(m.record)}
@@ -621,6 +663,8 @@
       await copyTileValue(btn);
     } else if (btn.dataset.act === 'edit-value') {
       await editField(btn.dataset.path, btn.dataset.field);
+    } else if (btn.dataset.act === 'sync-value') {
+      await syncField(btn);
     }
   });
 
@@ -1135,6 +1179,36 @@
       onSubmit: (value) => saveField(path, field, value),
     });
     if (out) toast(`${def.label} set to ${out.value}.`, 'success');
+  }
+
+  /** Sync button: copies the old file's value into the new application's PDF after a confirm. */
+  async function syncField(btn) {
+    const { path, field, value, from } = btn.dataset;
+    const row = findEditableRecord(path);
+    const def = fieldDef(field);
+    if (!row || !def) return;
+    const ok = await confirmDialog({
+      title: `Copy ${def.label.toLowerCase()} from the old file?`,
+      message: `The new application's ${def.label.toLowerCase()} will be replaced with the value from the old archive.`,
+      change: {
+        before: { label: 'New application now', value: row.data[field] || '', file: row.name },
+        after: { label: 'From old archive', value, file: from },
+      },
+      note: EDIT_NOTE,
+      confirmText: 'Copy to new PDF',
+      tone: 'amber',
+      icon: ICONS.sync,
+    });
+    if (!ok) return;
+    const card = btn.closest('article');
+    card?.classList.add('saving');
+    try {
+      const out = await saveField(path, field, value);
+      toast(`${def.label} copied from the old file: ${out.value}.`, 'success');
+    } catch (err) {
+      card?.classList.remove('saving');
+      toast(`Could not copy ${def.label.toLowerCase()}: ${err.message}`, 'error', 6000);
+    }
   }
 
   /** Saves one field to the PDF and updates every card that shows the file. Throws on failure. */
