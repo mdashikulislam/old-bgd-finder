@@ -550,7 +550,7 @@
     { label: 'Date of Birth', key: 'dob', cmp: 'DOB', mono: true, edit: 'date' },
     { label: 'App. ID', key: 'applicationId', mono: true }, // not editable: the barcode encodes it
     { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true, edit: 'text', inputmode: 'tel', sync: true },
-    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', edit: 'text', inputmode: 'email', sync: true },
+    { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', mono: true, edit: 'text', inputmode: 'email', sync: true },
     { label: 'Web Registration Date', key: 'registrationDate', mono: true, regdate: true },
   ];
   const fieldDef = (key) => PERSON_FIELDS.find((f) => f.key === key);
@@ -564,18 +564,19 @@
   }
   const TILE_TITLES = { reason: 'Matched on this field', same: 'Same as the new file', diff: 'Differs from the new file' };
 
-  /** Status line under a registration date, checked against the next slot date (or today without one). */
+  /** Short status line under a registration date; the full sentence is its tooltip (regTitle). */
   function registrationNote(st) {
     if (!st) return '';
     const over = st.age - REG_VALID_DAYS;
-    if (!st.ref.slot) { // no slot dates: same wording as before, counted from today
-      if (st.status === 'ok') return `Valid · ${plural(st.left, 'day')} left`;
-      if (st.status === 'expired') return over === 0 ? 'Expired today' : `Expired ${plural(over, 'day')} ago`;
-      return `${plural(st.left, 'day')} left`;
-    }
-    if (st.status === 'ok') return `Valid on ${st.ref.label} slot · ${plural(st.left, 'day')} left`;
-    if (st.status === 'expired') return over === 0 ? `Expires on the ${st.ref.label} slot day` : `Expired ${plural(over, 'day')} before ${st.ref.label} slot`;
-    return `${plural(st.left, 'day')} left on ${st.ref.label} slot`;
+    if (st.status === 'ok') return `Valid · ${plural(st.left, 'day')} left`;
+    if (st.status === 'expiring') return `${plural(st.left, 'day')} left`;
+    // Not valid on the slot day: say when it ran out (or runs out), counted from today.
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const sinceExpiry = over - Math.round((st.ref.date - today) / DAY_MS);
+    if (sinceExpiry > 0) return `Expired ${plural(sinceExpiry, 'day')} ago`;
+    if (sinceExpiry === 0) return 'Expired today';
+    return sinceExpiry === -1 ? 'Expires tomorrow' : `Expires in ${plural(-sinceExpiry, 'day')}`;
   }
 
   /** The edit control for a tile: a calendar for dates, a pencil for text, nothing for read-only fields. */
@@ -645,7 +646,7 @@
       return `
         <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass} ${hit ? 'hit' : ''}"${title}>
           <div class="kv-head"><div class="kv-label">${icon}${f.label}</div>${actions}</div>
-          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note">${note}</div>` : ''}
+          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note" title="${regTitle(reg)}">${note}</div>` : ''}
         </div>`;
     }).join('');
     return `<div class="kv-grid">${tiles}</div>`;
