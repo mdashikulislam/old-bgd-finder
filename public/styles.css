@@ -419,6 +419,9 @@ input { font: inherit; color: inherit; }
 .kv-value.mono { font-family: var(--mono); font-weight: 500; font-size: 12.5px; }
 .kv.no-value .kv-value { color: var(--muted); font-weight: 400; }
 .kv.same .kv-label { color: var(--green); }
+.kv.hit { border-color: color-mix(in srgb, var(--green) 55%, transparent); background: var(--green-soft); }
+.kv.hit .kv-label { color: var(--green); }
+.search-result { overflow: hidden; animation: rise 0.3s ease both; }
 .kv.reason { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: var(--primary-soft); }
 .kv.reason .kv-label { color: var(--primary); }
 .kv.diff { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, transparent); }

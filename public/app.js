@@ -564,28 +564,42 @@
     return `<button class="kv-btn" data-act="sync-value" data-path="${esc(editPath)}" data-field="${f.key}" data-value="${esc(oldValue)}" data-from="${esc(syncFrom.record.name)}" title="Copy ${esc(f.label)} from the old file: ${esc(oldValue)}" aria-label="Copy ${esc(f.label)} from the old file">${ICONS.sync}</button>`;
   }
 
+  // Search-only boxes: shown when a search matched a field that has no regular box.
+  const SEARCH_EXTRA_FIELDS = [
+    { label: 'Mobile', key: 'mobile', mono: true },
+    { label: "Father's name", key: 'fatherName' },
+    { label: "Mother's name", key: 'motherName' },
+  ];
+
   /**
-   * Grid of label/value tiles. Pass the match `m` on the old-archive side to
-   * mark each value as matched-on, same or different. `editPath` (the file
-   * the tiles belong to) turns on editing of the registration date.
+   * Grid of label/value tiles, with copy / edit (and sync) buttons.
+   * @param {object} d  the record's data
+   * @param {{ match?: object, editPath?: string, syncFrom?: object, search?: { hits: Set<string>, queries: string[] } }} [opts]
+   *   match: old-archive match, to mark values matched-on / same / different;
+   *   editPath: the file the tiles belong to (turns on editing);
+   *   syncFrom: best old match, for the Phone / Email sync buttons;
+   *   search: fields a search hit, to highlight them.
    */
-  function fieldsHtml(d, m = null, editPath = null, syncFrom = null) {
-    const tiles = PERSON_FIELDS.map((f) => {
+  function fieldsHtml(d, { match = null, editPath = null, syncFrom = null, search = null } = {}) {
+    const extras = search ? SEARCH_EXTRA_FIELDS.filter((f) => d[f.key] && search.hits.has(f.key)) : [];
+    const tiles = [...PERSON_FIELDS, ...extras].map((f) => {
       const v = d[f.key];
+      const m = match;
       const state = tileState(f, m);
+      const hit = !!search && search.hits.has(f.key) && !!v;
       const reg = f.regdate ? registrationStatus(v) : null;
       const regClass = reg ? (reg.status === 'ok' ? 'valid' : reg.status) : '';
       const note = registrationNote(reg);
       const icon = state === 'diff' ? ICONS.x : state ? ICONS.check : '';
       const title = state ? ` title="${TILE_TITLES[state]}"` : '';
-      // Long emails wrap after the "@" rather than mid-word.
-      const shown = !v ? '—' : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
+      // Long emails wrap after the "@" rather than mid-word; search hits get the matched text marked.
+      const shown = !v ? '—' : hit ? highlight(v, search.queries) : f.key === 'email' ? esc(v).replace('@', '@<wbr>') : esc(v);
       const copyBtn = v ? `<button class="kv-btn" data-act="copy-value" data-value="${esc(v)}" title="Copy ${esc(f.label)}" aria-label="Copy ${esc(f.label)}">${ICONS.copy}</button>` : '';
       const editBtn = v || f.edit || (f.regdate && editPath) ? tileEditButton(f, v, editPath) : '';
       const syncBtn = syncButton(f, v, editPath, syncFrom);
       const actions = copyBtn || syncBtn || editBtn ? `<div class="kv-actions">${copyBtn}${syncBtn}${editBtn}</div>` : '';
       return `
-        <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass}"${title}>
+        <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass} ${hit ? 'hit' : ''}"${title}>
           <div class="kv-head"><div class="kv-label">${icon}${f.label}</div>${actions}</div>
           <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note">${note}</div>` : ''}
         </div>`;
@@ -618,7 +632,7 @@
             </div>
             <div class="card-badges">${primaryBadge(r.record.name) || (oldIsPrimary ? makePrimaryButton(r.record) : "")}<span class="side-tag card-badge tone-green">New application</span></div>
           </div>
-          ${fieldsHtml(d, null, r.record.path, r.matches[0])}
+          ${fieldsHtml(d, { editPath: r.record.path, syncFrom: r.matches[0] })}
           ${fileRow(r.record)}
         </div>
       </div>`;
@@ -643,7 +657,7 @@
           </div>
           <div class="card-badges">${primaryBadge(m.record.name)}<span class="side-tag card-badge tone-primary">Found in old archive${total > 1 ? ` · ${i + 1} of ${total}` : ''}</span></div>
         </div>
-        ${fieldsHtml(d, m, m.record.path)}
+        ${fieldsHtml(d, { match: m, editPath: m.record.path })}
         ${fileRow(m.record)}
       </div>`;
   }
@@ -836,43 +850,40 @@
     return html;
   }
 
-  // Fields marked `onHit` are only shown when the search matched them.
-  const DATA_FIELDS = [
-    ['givenName', 'Given name'], ['surname', 'Surname'],
-    ['passportNo', 'Passport No.', true], ['nid', 'NID / BRN', true], ['dob', 'Date of birth'],
-    ['fatherName', 'Father', false, true], ['motherName', 'Mother', false, true],
-    ['mobile', 'Mobile', true], ['email', 'Email', true],
-    ['applicationId', 'Application ID', true], ['visaType', 'Visa type'], ['journeyDate', 'Journey date'],
-  ];
-
-  function foundHtml(r) {
+  /** Search hits as tile keys: a name search hits fullName, shown on the matching given name / surname. */
+  function searchHits(r) {
     const d = r.record.data || {};
     const hits = new Set(r.hits);
-    // name searches hit fullName; show that on the given name / surname boxes
     if (hits.has('fullName')) {
       const words = r.queries.flatMap((q) => q.toUpperCase().split(/\s+/)).filter((w) => w.length >= 2);
       for (const k of ['givenName', 'surname']) {
         if (d[k] && words.some((w) => d[k].toUpperCase().split(/\s+/).some((n) => n.startsWith(w)))) hits.add(k);
       }
     }
-    const cells = DATA_FIELDS.filter(([k, , , onHit]) => d[k] && (!onHit || hits.has(k))).map(([k, label, mono]) => `
-      <div class="datum ${hits.has(k) ? 'hit' : ''}">
-        <div class="datum-label">${label}</div>
-        <div class="datum-value ${mono ? 'mono' : ''}">${hits.has(k) ? highlight(d[k], r.queries) : esc(d[k])}</div>
-      </div>`).join('');
+    return hits;
+  }
+
+  /** A Search result: same card and boxes as a Compare new application, with the matched values highlighted. */
+  function foundHtml(r) {
+    const d = r.record.data || {};
+    const hits = searchHits(r);
+    const folder = r.record.relFolder === '.' ? 'Top folder' : r.record.relFolder;
     return `
-      <article class="card found">
-        <div class="person">
-          <div class="person-head">
-            ${avatar(d.fullName)}
-            <div>
-              <div class="person-name">${hits.has('fullName') ? highlight(d.fullName, r.queries) : esc(d.fullName || 'Unknown name')}</div>
-              <div class="person-meta">${esc(r.record.relFolder === '.' ? 'Top folder' : r.record.relFolder)}</div>
+      <article class="card search-result" data-row-path="${esc(r.record.path)}">
+        <div class="matches">
+          <div class="match">
+            <div class="match-top">
+              ${avatar(d.fullName)}
+              <div class="match-info">
+                <div class="match-name">${hits.has('fullName') ? highlight(d.fullName, r.queries) : esc(d.fullName || 'Unknown name')}</div>
+                <div class="match-sub">${esc([d.gender, d.registrationDate && 'Registered ' + d.registrationDate, folder].filter(Boolean).join(' · '))}</div>
+              </div>
+              ${primaryBadge(r.record.name) ? `<div class="card-badges">${primaryBadge(r.record.name)}</div>` : ''}
             </div>
+            ${fieldsHtml(d, { editPath: r.record.path, search: { hits, queries: r.queries } })}
+            ${fileRow(r.record)}
           </div>
-          ${fileRow(r.record)}
         </div>
-        <div class="found-data"><div class="data-grid">${cells || '<span class="muted">No form fields detected in this PDF.</span>'}</div></div>
       </article>`;
   }
 
@@ -1089,10 +1100,12 @@
   const compareRecords = (r) => [r.record, ...r.matches.map((m) => m.record)];
   const compareHasPath = (path) => !!state.data?.results.some((r) => compareRecords(r).some((rec) => rec.path === path));
 
-  /** The file being edited, from the Analyzer rows or the Compare results: { name, data }. */
+  /** The file being edited, from the Analyzer, Search or Compare results: { name, data }. */
   function findEditableRecord(path) {
     const row = state.analyze?.rows.find((r) => r.path === path);
     if (row) return row;
+    const found = state.search?.results.find((r) => r.record.path === path);
+    if (found) return found.record;
     for (const r of state.data?.results || []) {
       const rec = compareRecords(r).find((x) => x.path === path);
       if (rec) return rec;
@@ -1274,6 +1287,7 @@
       }
       $('#countPrimary').textContent = results.filter(isPrimaryResult).length;
     }
+    if (state.search?.results.some((r) => r.record.path === oldPath)) applySearchUpdate(oldPath, fix);
     if (state.analyze?.rows.some((r) => r.path === oldPath)) {
       const fixRow = (r) => (r.path === oldPath ? { ...r, path: newPath, name: newName } : r);
       state.analyze = { ...state.analyze, rows: state.analyze.rows.map(fixRow) };
@@ -1296,7 +1310,18 @@
   /** Applies changed values for one file to the Analyzer and Compare views. */
   async function applyRecordPatch(path, patch) {
     if (state.analyze?.rows.some((r) => r.path === path)) applyAnalyzePatch(path, patch);
+    if (state.search?.results.some((r) => r.record.path === path)) applySearchUpdate(path, (rec) => ({ ...rec, data: { ...rec.data, ...patch } }));
     if (compareHasPath(path)) await applyComparePatch(path, patch);
+  }
+
+  /** Replaces the Search result for `path` using `fix(record)` and redraws its card. */
+  function applySearchUpdate(path, fix) {
+    const target = state.search.results.find((r) => r.record.path === path);
+    if (!target) return;
+    const updated = { ...target, record: fix(target.record) };
+    state.search = { ...state.search, results: state.search.results.map((r) => (r === target ? updated : r)) };
+    const card = $$('#searchResultsList article[data-row-path]').find((el) => el.dataset.rowPath === path);
+    if (card) card.outerHTML = foundHtml(updated);
   }
 
   function applyAnalyzePatch(path, patch) {
