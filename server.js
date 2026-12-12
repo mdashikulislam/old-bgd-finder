@@ -565,17 +565,17 @@ app.post('/api/edit-field', async (req, res) => {
   }
 });
 
-// Marks a file as the primary copy by adding "--pp" before its extension:
-// "X.pdf" -> "X--pp.pdf". Never overwrites an existing file.
-const PRIMARY_MARK = '--pp';
+// Marks a file as the primary copy by adding the primary mark (Settings, default "--pp")
+// before its extension: "X.pdf" -> "X--pp.pdf". Never overwrites an existing file.
 app.post('/api/make-primary', async (req, res) => {
   try {
     assertNoScan();
     const file = knownPath(req.body?.path);
+    const mark = db.getSettings().primaryMark || DEFAULT_PRIMARY_MARK;
     const ext = path.extname(file);
     const base = path.basename(file, ext);
-    if (base.toLowerCase().includes(PRIMARY_MARK)) throw new Error('This file is already marked primary.');
-    const target = path.join(path.dirname(file), `${base}${PRIMARY_MARK}${ext}`);
+    if (base.toLowerCase().includes(mark.toLowerCase())) throw new Error('This file is already marked primary.');
+    const target = path.join(path.dirname(file), `${base}${mark}${ext}`);
     const taken = await fsp.stat(target).then(() => true, () => false);
     if (taken) throw new Error(`A file named ${path.basename(target)} already exists in this folder.`);
     await fsp.rename(file, target);
@@ -600,6 +600,13 @@ app.post('/api/compare-fields', (req, res) => {
 
 // Settings the page may save, with a check for each value.
 const isShortString = (v) => typeof v === 'string' && v.length <= 4096;
+// The mark added to a file name by Make Primary (see /api/make-primary).
+const DEFAULT_PRIMARY_MARK = '--pp';
+const PRIMARY_MARK_MAX_LENGTH = 20;
+// 1-20 characters that are allowed in a file name, without spaces at either end.
+const isPrimaryMark = (v) => typeof v === 'string' && v.length > 0 && v.length <= PRIMARY_MARK_MAX_LENGTH
+  && v === v.trim() && !/[\\/:*?"<>|\x00-\x1f]/.test(v) && !/^\.+$/.test(v);
+
 const SETTING_RULES = {
   theme: (v) => v === 'light' || v === 'dark',
   mode: isShortString,
@@ -611,6 +618,7 @@ const SETTING_RULES = {
   analyzePath: isShortString,
   dupPath: isShortString,
   dupField: isShortString,
+  primaryMark: isPrimaryMark,
 };
 
 app.get('/api/settings', (_req, res) => res.json(db.getSettings()));

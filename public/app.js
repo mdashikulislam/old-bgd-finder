@@ -29,7 +29,26 @@
       clearTimeout(settingsTimer);
       settingsTimer = setTimeout(saveSettings, SETTINGS_SAVE_DELAY_MS);
     },
+    /** Saves one value at once; throws the server's message if it is refused. */
+    async save(k, v) {
+      const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [k]: v }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Server error (${res.status})`);
+      settings[k] = v;
+    },
   };
+  // Make Primary adds this mark before the file extension; files whose name contains it are "Primary".
+  const DEFAULT_PRIMARY_MARK = '--pp';
+  const PRIMARY_MARK_MAX_LENGTH = 20;
+  const primaryMark = () => store.get('primaryMark', '') || DEFAULT_PRIMARY_MARK;
+  const isPrimaryName = (name) => String(name || '').toLowerCase().includes(primaryMark().toLowerCase());
+  const primaryTitle = () => esc(`File name contains ${primaryMark()}`);
+  /** Why a primary mark cannot be used, or '' when it is fine (same rule as the server). */
+  function primaryMarkProblem(mark) {
+    if (mark.length > PRIMARY_MARK_MAX_LENGTH) return `Use at most ${PRIMARY_MARK_MAX_LENGTH} characters.`;
+    if (/[\\/:*?"<>|\x00-\x1f]/.test(mark)) return 'File names cannot contain \\ / : * ? " < > |';
+    if (/^\.+$/.test(mark)) return 'Use something other than only dots.';
+    return '';
+  }
   // Don't lose a change made just before the page closes.
   addEventListener('pagehide', () => {
     if (Object.keys(unsavedSettings).length) navigator.sendBeacon('/api/settings', new Blob([JSON.stringify(unsavedSettings)], { type: 'application/json' }));
@@ -90,6 +109,35 @@
     store.set('theme', t);
   };
 
+  /** Tooltips on the Primary filter tabs name the current mark. */
+  function updatePrimaryTabTitles() {
+    $('#comparePrimaryTab').title = `Cards with a ${primaryMark()} file (new or old)`;
+    $('#analyzePrimaryTab').title = `Files whose name contains ${primaryMark()}`;
+  }
+  updatePrimaryTabTitles();
+
+  // Header gear button: settings popup (the primary file mark).
+  $('#settingsBtn').onclick = async () => {
+    const saved = await openDialog({
+      title: 'Settings',
+      message: 'Make Primary adds this mark to the end of the file name, before .pdf. Files whose name contains it get the Primary badge.',
+      input: { label: 'Primary file mark', value: primaryMark() },
+      note: `Example: Rahim.pdf becomes Rahim${primaryMark()}.pdf. Files marked with an earlier mark stop showing as Primary.`,
+      confirmText: 'Save',
+      icon: ICONS.edit,
+      onSubmit: async (mark) => {
+        const problem = primaryMarkProblem(mark);
+        if (problem) throw new Error(problem);
+        await store.save('primaryMark', mark);
+        return mark;
+      },
+    });
+    if (!saved) return;
+    updatePrimaryTabTitles();
+    refreshRegistrationViews(); // redraw the Primary badges and counts with the new mark
+    toast(`Primary file mark set to ${saved}.`, 'success');
+  };
+
   // Header trash button: forgets every saved folder path (Match by, theme and the rest stay).
   const PATH_SETTINGS = ['newPath', 'oldPath', 'searchPath', 'analyzePath', 'dupPath'];
   $('#clearPathsBtn').onclick = async () => {
@@ -136,7 +184,7 @@
     return new Promise((resolve) => {
       const lastFocus = document.activeElement;
       const el = document.createElement('div');
-      el.className = 'modal confirm-modal';
+      el.className = `modal confirm-modal${input ? ' has-input' : ''}`;
       el.setAttribute('role', input ? 'dialog' : 'alertdialog');
       el.setAttribute('aria-modal', 'true');
       el.setAttribute('aria-labelledby', 'dialogTitle');
@@ -464,8 +512,8 @@
     applyFilter();
   }
 
-  /** A result shows a "Primary" badge: its new file or one of its old matches has --pp in the name. */
-  const isPrimaryResult = (r) => [r.record, ...r.matches.map((m) => m.record)].some((rec) => PRIMARY_FILE_RE.test(rec.name || ''));
+  /** A result shows a "Primary" badge: its new file or one of its old matches has the primary mark in its name. */
+  const isPrimaryResult = (r) => [r.record, ...r.matches.map((m) => m.record)].some((rec) => isPrimaryName(rec.name));
 
   function searchable(r) {
     const parts = [r.record.path];
@@ -545,7 +593,7 @@
       <div class="file-row" title="${p}">
         <div class="file-head">
           ${ICONS.pdf}
-          <div class="file-name">${esc(rec.name)}${PRIMARY_FILE_RE.test(rec.name || '') ? ' <span class="file-primary" title="File name contains --pp">Primary</span>' : ''}</div>
+          <div class="file-name">${esc(rec.name)}${isPrimaryName(rec.name) ? ` <span class="file-primary" title="${primaryTitle()}">Primary</span>` : ''}</div>
           <div class="file-actions">
             <button class="mini-btn" data-act="view" data-path="${p}" title="Preview PDF">${ICONS.eye}</button>
             <button class="mini-btn" data-act="reveal" data-path="${p}" title="Show in folder">${ICONS.folder}</button>
@@ -670,19 +718,17 @@
     return `<div class="kv-grid">${tiles}</div>`;
   }
 
-  // Files whose name contains "--pp" are the primary copy of an application.
-  const PRIMARY_FILE_RE = /--pp/i;
-  const primaryBadge = (fileName) => (PRIMARY_FILE_RE.test(fileName || '')
-    ? '<span class="side-tag card-badge primary-badge" title="File name contains --pp">Primary</span>'
+  const primaryBadge = (fileName) => (isPrimaryName(fileName)
+    ? `<span class="side-tag card-badge primary-badge" title="${primaryTitle()}">Primary</span>`
     : '');
 
-  /** Shown instead of the Primary badge when an old match is primary (--pp) but the new application is not yet. */
-  const makePrimaryButton = (rec) => `<button class="side-tag card-badge make-primary-btn" data-act="make-primary" data-path="${esc(rec.path)}" title="Rename the file to add --pp">Make Primary</button>`;
+  /** Shown instead of the Primary badge when an old match is primary but the new application is not yet. */
+  const makePrimaryButton = (rec) => `<button class="side-tag card-badge make-primary-btn" data-act="make-primary" data-path="${esc(rec.path)}" title="${esc(`Rename the file to add ${primaryMark()}`)}">Make Primary</button>`;
 
   function resultHtml(r) {
     const d = r.record.data || {};
     const has = r.matches.length > 0;
-    const oldIsPrimary = r.matches.some((m) => PRIMARY_FILE_RE.test(m.record.name || ''));
+    const oldIsPrimary = r.matches.some((m) => isPrimaryName(m.record.name));
     // Same grey panel + white card as the old-archive side, so both halves read alike.
     const person = `
       <div class="matches new-side">
@@ -1131,7 +1177,8 @@
   function analyzeFiltered() {
     const q = $('#analyzeFilter').value.trim().toLowerCase();
     let rows = state.analyze?.rows || [];
-    if (state.analyzeTab !== 'all') rows = rows.filter((r) => rowStatus(r) === state.analyzeTab);
+    if (state.analyzeTab === 'primary') rows = rows.filter((r) => isPrimaryName(r.name));
+    else if (state.analyzeTab !== 'all') rows = rows.filter((r) => rowStatus(r) === state.analyzeTab);
     if (!q) return rows;
     return rows.filter((r) => ANALYZE_COLS.some(([k]) => analyzeValue(r.data, k).toLowerCase().includes(q)) || r.path.toLowerCase().includes(q));
   }
@@ -1163,12 +1210,16 @@
 
   function updateAnalyzeCounts() {
     const rows = state.analyze.rows;
-    const counts = { all: rows.length, ok: 0, expiring: 0, expired: 0, nodate: 0 };
-    for (const r of rows) counts[rowStatus(r)]++;
+    const counts = { all: rows.length, ok: 0, expiring: 0, expired: 0, nodate: 0, primary: 0 };
+    for (const r of rows) {
+      counts[rowStatus(r)]++;
+      if (isPrimaryName(r.name)) counts.primary++;
+    }
     $('#acAll').textContent = counts.all;
     $('#acOk').textContent = counts.ok;
     $('#acExpiring').textContent = counts.expiring;
     $('#acExpired').textContent = counts.expired;
+    $('#acPrimary').textContent = counts.primary;
     return counts;
   }
 
@@ -1183,9 +1234,8 @@
   function analyzeCardHtml(r, i) {
     const d = r.data;
     const fullName = [d.givenName, d.surname].filter(Boolean).join(' ');
-    const badges = registrationBadge(registrationStatus(d.registrationDate));
-    // Primary sits right after the name so it is seen first.
-    const primary = PRIMARY_FILE_RE.test(r.name || '') ? ' <span class="file-primary name-primary" title="File name contains --pp">Primary</span>' : '';
+    // Right side of the header: Primary first, then the registration status.
+    const badges = primaryBadge(r.name) + registrationBadge(registrationStatus(d.registrationDate));
     return `
       <article class="card search-result" data-row-path="${esc(r.path)}" data-index="${i}">
         <div class="matches">
@@ -1193,7 +1243,7 @@
             <div class="match-top">
               ${avatar(fullName)}
               <div class="match-info">
-                <div class="match-name">${esc(fullName || 'Unknown name')}${primary}</div>
+                <div class="match-name">${esc(fullName || 'Unknown name')}</div>
                 <div class="match-sub">${esc([`Applicant #${i + 1}`, d.gender, r.relFolder && r.relFolder !== '.' ? r.relFolder : ''].filter(Boolean).join(' · '))}</div>
               </div>
               ${badges ? `<div class="card-badges">${badges}</div>` : ''}
@@ -1378,17 +1428,17 @@
     }
   }
 
-  /** "X.pdf" -> "X--pp.pdf", matching the server's rename. */
-  const primaryName = (name) => name.replace(/(\.[^.]+)?$/, (ext) => `--pp${ext}`);
+  /** "X.pdf" -> "X--pp.pdf" (with the saved mark), matching the server's rename. */
+  const primaryName = (name) => name.replace(/(\.[^.]+)?$/, (ext) => `${primaryMark()}${ext}`);
 
-  /** Make Primary button: renames the file to add --pp after a confirm. */
+  /** Make Primary button: renames the file to add the primary mark after a confirm. */
   async function makePrimary(btn) {
     const path = btn.dataset.path;
     const row = findEditableRecord(path);
     if (!row) return;
     const ok = await confirmDialog({
       title: 'Make this the primary file?',
-      message: 'The file will be renamed to end with --pp. Nothing inside the PDF changes.',
+      message: `The file will be renamed to end with ${primaryMark()}. Nothing inside the PDF changes.`,
       change: {
         before: { label: 'Current name', value: row.name },
         after: { label: 'New name', value: primaryName(row.name) },

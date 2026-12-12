@@ -43,6 +43,9 @@
     </nav>
     <div class="topbar-actions">
       <div class="slot-chip" id="slotChip" hidden></div>
+      <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
       <button class="icon-btn" id="clearPathsBtn" title="Clear saved folder paths" aria-label="Clear saved folder paths">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
       </button>
@@ -117,7 +120,7 @@
         <div class="tabs" id="tabs">
           <button class="tab active" data-tab="matched">Matched <span class="tab-count" id="countMatched">0</span></button>
           <button class="tab" data-tab="unmatched">Not found <span class="tab-count" id="countUnmatched">0</span></button>
-          <button class="tab" data-tab="primary" title="Cards with a --pp file (new or old)">Primary <span class="tab-count" id="countPrimary">0</span></button>
+          <button class="tab" data-tab="primary" id="comparePrimaryTab">Primary <span class="tab-count" id="countPrimary">0</span></button>
           <button class="tab" data-tab="errors">Unreadable <span class="tab-count" id="countErrors">0</span></button>
           <button class="tab" data-tab="all">All <span class="tab-count" id="countAll">0</span></button>
         </div>
@@ -259,6 +262,7 @@
           <button class="tab" data-status="ok">Valid <span class="tab-count" id="acOk">0</span></button>
           <button class="tab" data-status="expiring">Expiring soon <span class="tab-count" id="acExpiring">0</span></button>
           <button class="tab" data-status="expired">Expired <span class="tab-count" id="acExpired">0</span></button>
+          <button class="tab" data-status="primary" id="analyzePrimaryTab">Primary <span class="tab-count" id="acPrimary">0</span></button>
         </div>
         <div class="toolbar-right">
           <label class="search">
