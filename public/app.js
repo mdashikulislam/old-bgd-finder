@@ -4,7 +4,7 @@
   // Saved settings (folders, tab, theme, options) live in the server's SQLite database.
   // /boot.js (loaded before this file) hands over the saved values, so reads stay
   // instant; changes are sent back to the server in small batches.
-  const BOOT = window.__BOOT__ || { settings: {}, slotDates: { dates: [], fetchedAt: null, source: 'none' } };
+  const BOOT = window.__BOOT__ || { settings: {}, slotDates: { dates: [], source: 'none' } };
   const SETTINGS_SAVE_DELAY_MS = 300;
   const settings = { ...BOOT.settings };
   let unsavedSettings = {};

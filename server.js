@@ -629,7 +629,7 @@ const SLOT_DATES_URL = 'https://cdn.jsdelivr.net/gh/asif-iqbal-ju/ivac-slot-date
 const SLOT_FETCH_TIMEOUT_MS = 8000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Downloads the IVAC slot dates and stores them. Returns { dates, fetchedAt, source, error? }. */
+/** Downloads the IVAC slot dates and stores them. Returns { dates, source, error? }. */
 async function refreshSlotDates() {
   try {
     const res = await fetch(SLOT_DATES_URL, { signal: AbortSignal.timeout(SLOT_FETCH_TIMEOUT_MS), headers: { 'Cache-Control': 'no-cache' } });

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../lib/db.js';
 
 const BACKUP_NAME = '2026-11-30T10-49-38-426Z__NAHID BGD 9NOV.pdf';
-const CURRENT_TABLES = ['meta', 'settings', 'slot_dates'];
+const CURRENT_TABLES = ['settings', 'slot_dates'];
 
 /** A temp project root: dataDir = root/database, legacyDir = root/.cache (not created). */
 function project() {
@@ -56,7 +56,7 @@ const tablesOf = (file) => {
   return names;
 };
 
-test('fresh install: creates database/app.db with only settings, slot dates and meta', () => {
+test('fresh install: creates database/app.db with only settings and slot dates', () => {
   const { location, data, cache } = project();
   const db = openDatabase(location);
   assert.equal(db.file, path.join(data, 'app.db'));
@@ -126,6 +126,21 @@ test('a version-2 database (edit log, no scan cache) is upgraded too', () => {
   assert.deepEqual(tablesOf(file), CURRENT_TABLES);
 });
 
+test('a version-3 database (with the meta table) is upgraded: meta dropped, settings and slot dates kept', () => {
+  const { location, data } = project();
+  const file = path.join(data, 'app.db');
+  writeVersion1Database(file, { slotDates: ['2026-12-17'], settings: { rules: ['nid'] } });
+  const v3 = new DatabaseSync(file);
+  v3.exec("DROP TABLE pdf_records; DROP TABLE edits; INSERT INTO meta VALUES ('created_at', 'x'); PRAGMA user_version = 3;");
+  v3.close();
+
+  const db = openDatabase(location);
+  assert.deepEqual(db.getSettings(), { rules: ['nid'] });
+  assert.deepEqual(db.getSlotDates().dates, ['2026-12-17']);
+  db.close();
+  assert.deepEqual(tablesOf(file), CURRENT_TABLES);
+});
+
 test('re-start: nothing is imported again, data is kept, a new .cache is left alone', () => {
   const { location, cache } = project();
   writeBackup(cache);
@@ -187,9 +202,7 @@ test('settings and slot dates round-trip', () => {
   db.putSettings({ theme: 'dark', rules: ['passport', 'nid'] });
   assert.deepEqual(db.getSettings(), { theme: 'dark', rules: ['passport', 'nid'] });
   db.saveSlotDates(['2026-12-17', '2026-12-17', '2027-01-05']);
-  const slots = db.getSlotDates();
-  assert.deepEqual(slots.dates, ['2026-12-17', '2027-01-05']);
-  assert.ok(slots.fetchedAt);
+  assert.deepEqual(db.getSlotDates(), { dates: ['2026-12-17', '2027-01-05'] });
   db.close();
   db.close(); // closing twice is harmless
 });
