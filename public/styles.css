@@ -496,7 +496,8 @@ input { font: inherit; color: inherit; }
 .mini-btn svg { width: 15px; height: 15px; }
 
 .matches { padding: 20px; display: flex; flex-direction: column; gap: 12px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
-.matches.new-side { border-right: 1px solid var(--border); }
+/* The divider is drawn inside the left side without taking any width, so both sides get exactly the same room. */
+.matches.new-side { box-shadow: inset -1px 0 0 var(--border); }
 .card-badge { margin: 0; flex: none; align-self: flex-start; white-space: nowrap; padding: 4px 9px; border-radius: 7px; }
 .card-badges { display: flex; gap: 6px; flex: none; align-self: flex-start; }
 .make-primary-btn {
@@ -856,7 +857,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
   .found .person { border-right: 0; border-bottom: 1px solid var(--border); }
   .brand p { display: none; }
   .result { grid-template-columns: 1fr; }
-  .matches.new-side { border-right: 0; border-bottom: 1px solid var(--border); }
+  .matches.new-side { box-shadow: inset 0 -1px 0 var(--border); }
   .person { border-right: 0; border-bottom: 1px solid var(--border); }
 }
 @media (max-width: 760px) {

@@ -90,6 +90,24 @@
     store.set('theme', t);
   };
 
+  // Header trash button: forgets every saved folder path (Match by, theme and the rest stay).
+  const PATH_SETTINGS = ['newPath', 'oldPath', 'searchPath', 'analyzePath', 'dupPath'];
+  $('#clearPathsBtn').onclick = async () => {
+    const ok = await confirmDialog({
+      title: 'Clear saved folder paths?',
+      message: 'The folder boxes in Compare, Search, Analyzer and Duplicate Finder are emptied. Your PDFs are not touched.',
+      confirmText: 'Clear paths',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    for (const key of PATH_SETTINGS) {
+      store.set(key, '');
+      $(`#${key}`).value = '';
+    }
+    await saveSettings(); // save now rather than after the usual delay
+    toast('Saved folder paths cleared.', 'success');
+  };
+
   // ---------- toasts ----------
   function toast(msg, type = 'info', ms = 3800) {
     const el = document.createElement('div');
