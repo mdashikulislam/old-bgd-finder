@@ -1,8 +1,18 @@
 # Dependencies
 node_modules/
 
-# Extracted PDF data cache (contains personal applicant data — never commit)
+# App database and PDF backups (personal applicant data — never commit)
+database/
+# Older versions kept their data here; it is imported into database/ on start
 .cache/
+
+# SQLite files and their WAL/journal files, wherever they end up
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
 
 # PDFs (applicant documents must never be committed)
 *.pdf

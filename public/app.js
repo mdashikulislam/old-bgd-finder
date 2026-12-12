@@ -1,10 +1,49 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  // Saved settings (folders, tab, theme, options) live in the server's SQLite database.
+  // /boot.js (loaded before this file) hands over the saved values, so reads stay
+  // instant; changes are sent back to the server in small batches.
+  const BOOT = window.__BOOT__ || { settings: {}, slotDates: { dates: [], fetchedAt: null, source: 'none' } };
+  const SETTINGS_SAVE_DELAY_MS = 300;
+  const settings = { ...BOOT.settings };
+  let unsavedSettings = {};
+  let settingsTimer = null;
+  async function saveSettings() {
+    const body = unsavedSettings;
+    unsavedSettings = {};
+    if (!Object.keys(body).length) return;
+    try {
+      const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Server error (${res.status})`);
+    } catch (err) {
+      unsavedSettings = { ...body, ...unsavedSettings }; // try again with the next change
+      toast(`Could not save settings: ${err.message}`, 'error');
+    }
+  }
   const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    get: (k, d) => (Object.hasOwn(settings, k) ? settings[k] : d),
+    set(k, v) {
+      settings[k] = v;
+      unsavedSettings[k] = v;
+      clearTimeout(settingsTimer);
+      settingsTimer = setTimeout(saveSettings, SETTINGS_SAVE_DELAY_MS);
+    },
   };
+  // Don't lose a change made just before the page closes.
+  addEventListener('pagehide', () => {
+    if (Object.keys(unsavedSettings).length) navigator.sendBeacon('/api/settings', new Blob([JSON.stringify(unsavedSettings)], { type: 'application/json' }));
+  });
+  // One-time move: settings saved in this browser before the database existed.
+  const LEGACY_SETTING_KEYS = ['theme', 'mode', 'rules', 'newPath', 'oldPath', 'searchPath', 'searchField', 'analyzePath', 'dupPath', 'dupField'];
+  if (!Object.keys(settings).length) {
+    for (const k of LEGACY_SETTING_KEYS) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw !== null) store.set(k, JSON.parse(raw));
+      } catch { /* unreadable old value: skip it */ }
+    }
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const ICONS = {
@@ -904,13 +943,11 @@
   // ---------- web registration validity ----------
   // A web registration stays valid for 30 days. What matters is whether it is still
   // valid on the applicant's IVAC slot date, so every registration is checked against
-  // the first slot date that is today or later. The slot dates are fetched each time
-  // the app loads; if that fails the last saved list is used, and with no list at all
-  // registrations are checked against today.
+  // the first slot date that is today or later. On every load the page asks the server
+  // for the slot dates; the server downloads them and keeps the last list in its
+  // database for when it is offline. With no list at all, today is used.
   const REG_VALID_DAYS = 30;
   const REG_WARN_DAYS = 5;
-  const SLOT_DATES_URL = 'https://cdn.jsdelivr.net/gh/asif-iqbal-ju/ivac-slot-date/dates.json';
-  const SLOT_STORE_KEY = 'ivacSlotDates';
   const DAY_MS = 86400000;
   const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
   const MONTH_NAMES = Object.keys(MONTHS);
@@ -925,26 +962,28 @@
   const formDateOf = (date) => `${String(date.getDate()).padStart(2, '0')}-${MONTH_NAMES[date.getMonth()]}-${date.getFullYear()}`;
   const shortDateOf = (date) => formDateOf(date).slice(0, 6); // "17-DEC"
 
-  state.slotDates = store.get(SLOT_STORE_KEY, null)?.dates || [];
+  state.slotDates = BOOT.slotDates?.dates || [];
   state.slotSource = state.slotDates.length ? 'saved' : 'none'; // live | saved | none
 
-  /** Fetches the IVAC slot dates (called on every app load) and redraws anything showing a status. */
+  /** Asks the server for the IVAC slot dates (on every app load) and redraws anything showing a status. */
   async function loadSlotDates() {
     try {
-      const res = await fetch(SLOT_DATES_URL, { cache: 'no-cache' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const list = await res.json();
-      const dates = Array.isArray(list) ? list.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
-      if (!dates.length) throw new Error('the list is empty');
-      state.slotDates = dates;
-      state.slotSource = 'live';
-      store.set(SLOT_STORE_KEY, { dates, fetchedAt: new Date().toISOString() });
+      const out = await getJson('/api/slot-dates');
+      state.slotDates = Array.isArray(out.dates) ? out.dates : [];
+      state.slotSource = out.source || (state.slotDates.length ? 'saved' : 'none');
+      if (out.source !== 'live') {
+        const fallback = state.slotDates.length ? 'using the last saved list' : 'checking registrations against today';
+        toast(`Could not download IVAC slot dates (${out.error || 'unknown error'}); ${fallback}.`, 'error', 7000);
+      }
     } catch (err) {
-      state.slotSource = state.slotDates.length ? 'saved' : 'none';
-      const fallback = state.slotDates.length ? 'using the last saved list' : 'checking registrations against today';
-      toast(`Could not load IVAC slot dates (${err.message}); ${fallback}.`, 'error', 7000);
+      toast(`Could not reach the app server for slot dates (${err.message}).`, 'error', 7000);
     }
     refreshRegistrationViews();
+  }
+  async function getJson(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Server error (${res.status})`);
+    return res.json();
   }
 
   /** The date registrations are checked against: the first slot date that is today or later, else today. */
@@ -1646,17 +1685,4 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-
-  // ---------- cache ----------
-  $('#clearCacheBtn').onclick = async () => {
-    const ok = await confirmDialog({
-      title: 'Clear the extraction cache?',
-      message: 'The next scan will read every PDF again, which can take a while for large folders.',
-      confirmText: 'Clear cache',
-      tone: 'danger',
-    });
-    if (!ok) return;
-    await fetch('/api/cache/clear', { method: 'POST' });
-    toast('Cache cleared.', 'success');
-  };
 })();

@@ -1,8 +1,10 @@
 # Ivac BGD Scanner
 
-Scan a folder of **new** visa-application PDFs and find every applicant who already appears in an **old** archive folder. Sub-folders are scanned at any depth. There is no database: all processing happens locally.
+Scan a folder of **new** visa-application PDFs and find every applicant who already appears in an **old** archive folder. Sub-folders are scanned at any depth. All processing happens locally; what the app remembers is kept in a local SQLite file.
 
 ## Run
+
+Requires Node.js 22.13 or newer (it uses Node's built-in SQLite).
 
 ```bash
 npm install
@@ -42,7 +44,12 @@ The **Duplicate Finder** tab reads every PDF in one folder (sub-folders included
 
 ## Notes
 
-- Extracted data is cached in `.cache/pdf-index.json`, keyed by file path, size and modified time, so later scans are close to instant. Clear it with the trash icon.
+- Everything the app remembers is kept in the **`database/`** folder (git-ignored): the SQLite database `database/app.db`, and `database/backups/` for the copy of each PDF taken before it is edited. The database tables are:
+  - **settings**: folders, tab, theme and options, shared by every browser.
+  - **slot_dates**: the IVAC slot dates, downloaded on start and on every page load, kept for when the app is offline.
+- Data read out of PDFs is not stored (every scan reads the PDFs fresh), and edits are not logged; an edit only leaves its backup copy in `database/backups/`.
+- The database is created automatically on first start, with an automatic migration from older versions that kept data in `.cache/`: the slot dates of an earlier `.cache/app.db` are imported, backups are moved to `database/backups/`, and the old scan cache (`pdf-index.json`) is deleted. A database from an earlier SQLite version is upgraded in place (its scan cache and edit log tables are dropped). Only after the import is saved and checked are the old files deleted and `.cache/` removed; an old database that could not be read is left there and reported. Settings saved in the browser are copied in the first time the page opens.
+- On a normal stop (Ctrl+C, or a nodemon restart) the database is closed, so `database/app.db` holds everything. To copy it while the app runs, also copy `app.db-wal` and `app.db-shm`.
 - PDFs are parsed in parallel worker threads.
 - Scanned image-only PDFs have no text layer. They appear in the **Unreadable** tab.
-- Set `PORT=5000` to change the port and `NO_OPEN=1` to stop the browser opening automatically.
+- Set `PORT=5000` to change the port, `NO_OPEN=1` to stop the browser opening automatically, and `BGD_DATA_DIR=/some/folder` to keep the database and backups somewhere other than `database/` (nothing is then imported from `.cache/`).

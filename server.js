@@ -5,24 +5,48 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findPdfs, extractAll, clearCache } from './lib/scanner.js';
+import { findPdfs, extractAll } from './lib/scanner.js';
 import { matchRecords, compareFields, RULES } from './lib/matcher.js';
 import { searchRecord, parseQueries, SEARCH_FIELDS } from './lib/search.js';
 import { findDuplicates, DUP_FIELDS, KEY_LABELS } from './lib/duplicates.js';
 import { setRegistrationDate } from './lib/regdate.js';
 import { setFieldValue, EDITABLE_FIELDS } from './lib/fieldedit.js';
 import { extractPdf } from './lib/extractor.js';
+import { getDb, BACKUP_DIR } from './lib/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = '127.0.0.1';
 const START_PORT = Number(process.env.PORT) || 4321;
-const BACKUP_DIR = path.join(__dirname, '.cache', 'backups');
 
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Only files that were part of a scan may be served or revealed.
+// Open the database now: on first run this creates database/app.db and imports .cache.
+const db = getDb();
+reportMigration(db);
+
+/** Prints what creating the database imported from .cache, if it just did. */
+function reportMigration({ migration: m, file }) {
+  if (!m) return;
+  const rel = (p) => path.relative(__dirname, p) || p;
+  console.log(`  ✔ Created ${rel(file)}${m.slotDates ? ` and imported ${m.slotDates} slot dates from .cache` : ''}.`);
+  if (m.movedBackups) console.log(`  ✔ Moved ${m.movedBackups} backups to ${rel(BACKUP_DIR)}.`);
+  if (m.removed.length) console.log(`  ✔ Deleted the old files now in the database: ${m.removed.join(', ')}.`);
+  if (m.cacheRemoved) console.log('  ✔ Removed the empty .cache folder.');
+  else if (m.left.length) console.log(`  ! Still in .cache (not used any more; check and delete by hand): ${m.left.join(', ')}`);
+}
+
+// Close the database on exit (Ctrl+C, kill, nodemon restart) so app.db holds everything.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGUSR2']) {
+  process.once(signal, () => {
+    db.close();
+    process.exit(0);
+  });
+}
+
+// Only files that were part of a scan (this run, or any earlier one recorded in
+// the database) may be served, revealed or edited.
 const knownFiles = new Set();
 let scanRunning = false;
 
@@ -208,7 +232,6 @@ app.get('/api/compare', async (req, res) => {
         newCount: newRecs.length,
         oldCount: oldRecs.length,
         matched: results.filter((r) => r.matches.length).length,
-        cached: [...newRecs, ...oldRecs].filter((r) => r.cached).length,
         errors: errors.length,
         ms: Date.now() - t0,
       },
@@ -489,7 +512,7 @@ function assertNoScan() {
   if (scanRunning) throw Object.assign(new Error('A scan is running. Try again when it finishes.'), { status: 409 });
 }
 
-/** Saves `bytes` over `file` (atomically) after copying the original to .cache/backups. Returns the backup path. */
+/** Saves `bytes` over `file` (atomically) after copying the original to database/backups. Returns the backup path. */
 async function savePdfEdit(file, original, bytes) {
   await fsp.mkdir(BACKUP_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -542,7 +565,6 @@ app.post('/api/edit-field', async (req, res) => {
   }
 });
 
-// Re-runs the field-by-field comparison after an edit: { pairs: [{ a, b }] } -> [{ same, diff }].
 // Marks a file as the primary copy by adding "--pp" before its extension:
 // "X.pdf" -> "X--pp.pdf". Never overwrites an existing file.
 const PRIMARY_MARK = '--pp';
@@ -566,6 +588,7 @@ app.post('/api/make-primary', async (req, res) => {
   }
 });
 
+// Re-runs the field-by-field comparison after an edit: { pairs: [{ a, b }] } -> [{ same, diff }].
 app.post('/api/compare-fields', (req, res) => {
   const pairs = req.body?.pairs;
   if (!Array.isArray(pairs) || pairs.length > MAX_COMPARE_PAIRS) return res.status(400).json({ error: 'Invalid request.' });
@@ -573,9 +596,63 @@ app.post('/api/compare-fields', (req, res) => {
   res.json({ results: pairs.map((p) => compareFields(strings(p?.a), strings(p?.b))) });
 });
 
-app.post('/api/cache/clear', async (_req, res) => {
-  await clearCache();
+// ---------- settings & IVAC slot dates (stored in the database) ----------
+
+// Settings the page may save, with a check for each value.
+const isShortString = (v) => typeof v === 'string' && v.length <= 4096;
+const SETTING_RULES = {
+  theme: (v) => v === 'light' || v === 'dark',
+  mode: isShortString,
+  rules: (v) => Array.isArray(v) && v.length <= 20 && v.every(isShortString),
+  newPath: isShortString,
+  oldPath: isShortString,
+  searchPath: isShortString,
+  searchField: isShortString,
+  analyzePath: isShortString,
+  dupPath: isShortString,
+  dupField: isShortString,
+};
+
+app.get('/api/settings', (_req, res) => res.json(db.getSettings()));
+
+// Saves { key: value } pairs; unknown keys or bad values are refused as a whole.
+app.post('/api/settings', (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  const entries = body ? Object.entries(body) : [];
+  const bad = entries.find(([k, v]) => !Object.hasOwn(SETTING_RULES, k) || !SETTING_RULES[k](v));
+  if (!body || bad) return res.status(400).json({ error: bad ? `Invalid setting: ${bad[0]}` : 'Invalid request.' });
+  db.putSettings(Object.fromEntries(entries));
   res.json({ ok: true });
+});
+
+const SLOT_DATES_URL = 'https://cdn.jsdelivr.net/gh/asif-iqbal-ju/ivac-slot-date/dates.json';
+const SLOT_FETCH_TIMEOUT_MS = 8000;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Downloads the IVAC slot dates and stores them. Returns { dates, fetchedAt, source, error? }. */
+async function refreshSlotDates() {
+  try {
+    const res = await fetch(SLOT_DATES_URL, { signal: AbortSignal.timeout(SLOT_FETCH_TIMEOUT_MS), headers: { 'Cache-Control': 'no-cache' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = await res.json();
+    const dates = Array.isArray(list) ? list.filter((d) => typeof d === 'string' && ISO_DATE_RE.test(d)).sort() : [];
+    if (!dates.length) throw new Error('the list is empty');
+    db.saveSlotDates(dates);
+    return { ...db.getSlotDates(), source: 'live' };
+  } catch (err) {
+    const saved = db.getSlotDates();
+    return { ...saved, source: saved.dates.length ? 'saved' : 'none', error: err.name === 'TimeoutError' ? 'timed out' : err.message };
+  }
+}
+
+// Called by the page on every load: fresh list when online, the stored one otherwise.
+app.get('/api/slot-dates', async (_req, res) => res.json(await refreshSlotDates()));
+
+// Loaded by index.html before app.js so the page starts with the saved settings and slot dates.
+app.get('/boot.js', (_req, res) => {
+  const boot = { settings: db.getSettings(), slotDates: { ...db.getSlotDates(), source: 'saved' } };
+  res.type('application/javascript').set('Cache-Control', 'no-store');
+  res.send(`window.__BOOT__ = ${JSON.stringify(boot).replace(/</g, '\\u003c')};`);
 });
 
 // ---------- start ----------
@@ -595,3 +672,6 @@ function listen(port) {
   });
 }
 listen(START_PORT);
+refreshSlotDates().then((r) => {
+  if (r.source !== 'live') console.log(`  ! Could not download IVAC slot dates (${r.error}); using ${r.dates.length ? 'the saved list' : 'today as the check date'}.`);
+});
