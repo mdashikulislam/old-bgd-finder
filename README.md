@@ -2,9 +2,26 @@
 
 Scan a folder of **new** visa-application PDFs and find every applicant who already appears in an **old** archive folder. Sub-folders are scanned at any depth. All processing happens locally; what the app remembers is kept in a local SQLite file.
 
-## Run
+## Download and run (no install)
 
-Requires Node.js 22.13 or newer (it uses Node's built-in SQLite).
+Get the file for your computer from the [Releases page](https://github.com/mdashikulislam/old-bgd-finder/releases). Nothing else needs installing: Node.js is built into the program.
+
+| Computer | Download | Start it |
+|---|---|---|
+| Windows 10/11 (64-bit) | `IvacBGDScanner-win-x64.zip` | Unzip, then double-click `IvacBGDScanner.exe`. The first time, Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. |
+| Mac with Apple Silicon (M1 or newer) | `IvacBGDScanner-macos-arm64.zip` | Unzip and move `IvacBGDScanner.app` to Applications. The first time, right-click it and choose **Open**, then **Open** again (on macOS 15 or newer: try to open it, then **System Settings → Privacy & Security → Open Anyway**). |
+| Linux (64-bit) | `IvacBGDScanner-linux-x64.tar.gz` | Extract, then run `./IvacBGDScanner`. |
+
+The app opens in your browser at http://localhost:4321. It only answers on this computer; nobody else on the network can reach it.
+
+- **Stop it**: Settings (gear button) → **Quit Ivac BGD Scanner**. On Windows and Linux, closing the black window also stops it. Starting it again while it is already running just opens the browser tab.
+- **Your data**: on Windows and Linux it is kept in the `database` folder next to the program, so the whole folder can live on a USB stick. If that folder cannot be written (for example in Program Files), it goes to your user folder instead (`%LOCALAPPDATA%\IvacBGDScanner` or `~/.local/share/ivac-bgd-scanner`). On a Mac it is in `~/Library/Application Support/IvacBGDScanner`. Settings shows the folder in use.
+- **Updates**: the app checks the Releases page once a day and shows a bar when a newer version is out. **Update now** downloads it, checks its signature and checksum, backs up the database, and restarts into the new version; if the new version does not start, the old one comes back with your data. Turn off the check, or opt into test (beta) versions, in Settings. Logs are in the `logs` folder inside the data folder.
+- The programs are not code-signed yet, which is why Windows and macOS warn the first time.
+
+## Run from source (developers)
+
+Requires Node.js 22.13 or newer (it uses Node's built-in SQLite); the release builds use Node 24 (`.nvmrc`).
 
 ```bash
 npm install
@@ -13,7 +30,20 @@ npm start
 
 For development, `npm run dev` runs it with nodemon, which restarts the server whenever `server.js` or `lib/` changes. Files in `public/` are served fresh, so a browser refresh is enough for them.
 
-The app opens at http://localhost:4321.
+| Command | What it does |
+|---|---|
+| `npm test` | Unit and integration tests (made-up sample PDFs only) |
+| `npm run test:coverage` | The same, with a coverage report |
+| `npm run build` | Builds the one-file program for this computer into `dist/release/` (needs Node 24) |
+| `npm run smoke` | Starts the built program and checks it like a user would |
+| `node scripts/update-e2e.mjs <old> <new>` | A real self-update between two builds, from a release server on this computer (build the newer one with `BGD_BUILD_VERSION=99.0.0 npm run build`) |
+
+### Releasing
+
+1. `npm version 1.2.0` (or `1.2.0-beta.0` for a test version) updates `package.json` and creates the tag.
+2. `git push --follow-tags`.
+
+The `release` workflow builds and checks the program on Windows, macOS and Ubuntu, signs `SHA256SUMS.txt` with the `UPDATE_SIGNING_KEY` secret and publishes the GitHub release (a test version when the tag has a dash). Installed copies only accept updates whose checksum list is signed by that key; its public half is in `lib/update/config.js`. Keep the private key backed up: without it, installed copies cannot be updated automatically.
 
 ## How it works
 
@@ -44,7 +74,7 @@ The **Duplicate Finder** tab reads every PDF in one folder (sub-folders included
 
 ## Notes
 
-- Everything the app remembers is kept in the **`database/`** folder (git-ignored): the SQLite database `database/app.db`, and `database/backups/` for the copy of each PDF taken before it is edited. The database tables are:
+- When run from source, everything the app remembers is kept in the **`database/`** folder (git-ignored): the SQLite database `database/app.db`, and `database/backups/` for the copy of each PDF taken before it is edited. The database tables are:
   - **settings**: folders, tab, theme and options, shared by every browser.
   - **slot_dates**: the IVAC slot dates, downloaded on start and on every page load, kept for when the app is offline.
 - Data read out of PDFs is not stored (every scan reads the PDFs fresh), and edits are not logged; an edit only leaves its backup copy in `database/backups/`.
