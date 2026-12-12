@@ -180,6 +180,8 @@
   const confirmDialog = (opts) => openDialog({ ...opts, input: null, onSubmit: null });
 
   // ---------- setup ----------
+  // Slot dates decide registration validity; fetch them fresh on every load (see loadSlotDates).
+  setTimeout(() => loadSlotDates(), 0);
   $('#newPath').value = store.get('newPath', '');
   $('#oldPath').value = store.get('oldPath', '');
   ['newPath', 'oldPath'].forEach((id) => $('#' + id).addEventListener('change', (e) => store.set(id, e.target.value.trim())));
@@ -486,7 +488,7 @@
       <div class="file-row" title="${p}">
         <div class="file-head">
           ${ICONS.pdf}
-          <div class="file-name">${esc(rec.name)}</div>
+          <div class="file-name">${esc(rec.name)}${PRIMARY_FILE_RE.test(rec.name || '') ? ' <span class="file-primary" title="File name contains --pp">Primary</span>' : ''}</div>
           <div class="file-actions">
             <button class="mini-btn" data-act="view" data-path="${p}" title="Preview PDF">${ICONS.eye}</button>
             <button class="mini-btn" data-act="reveal" data-path="${p}" title="Show in folder">${ICONS.folder}</button>
@@ -523,15 +525,18 @@
   }
   const TILE_TITLES = { reason: 'Matched on this field', same: 'Same as the new file', diff: 'Differs from the new file' };
 
-  /** Status line for a registration date: "Valid · 12 days left", "3 days left" or "Expired 5 days ago". */
+  /** Status line under a registration date, checked against the next slot date (or today without one). */
   function registrationNote(st) {
     if (!st) return '';
-    if (st.status === 'ok') return `Valid · ${st.left} days left`;
-    if (st.status === 'expired') {
-      const over = st.age - REG_VALID_DAYS;
-      return over === 0 ? 'Expired today' : `Expired ${over} day${over === 1 ? '' : 's'} ago`;
+    const over = st.age - REG_VALID_DAYS;
+    if (!st.ref.slot) { // no slot dates: same wording as before, counted from today
+      if (st.status === 'ok') return `Valid · ${plural(st.left, 'day')} left`;
+      if (st.status === 'expired') return over === 0 ? 'Expired today' : `Expired ${plural(over, 'day')} ago`;
+      return `${plural(st.left, 'day')} left`;
     }
-    return st.left === 0 ? 'Expires today' : `${st.left} day${st.left === 1 ? '' : 's'} left`;
+    if (st.status === 'ok') return `Valid on ${st.ref.label} slot · ${plural(st.left, 'day')} left`;
+    if (st.status === 'expired') return over === 0 ? `Expires on the ${st.ref.label} slot day` : `Expired ${plural(over, 'day')} before ${st.ref.label} slot`;
+    return `${plural(st.left, 'day')} left on ${st.ref.label} slot`;
   }
 
   /** The edit control for a tile: a calendar for dates, a pencil for text, nothing for read-only fields. */
@@ -888,17 +893,27 @@
   }
 
   // ---------- analyzer ----------
+  // Columns for the Analyzer's filter box and CSV export (the cards use the shared boxes).
   const ANALYZE_COLS = [
-    ['givenName', 'Given Name'], ['surname', 'Surname'], ['applicationId', 'Application ID', true],
-    ['nid', 'NID', true], ['phone', 'Phone No', true],
-    ['email', 'Email Address'], ['registrationDate', 'Web Registration Date', true],
+    ['givenName', 'Given Name'], ['surname', 'Surname'], ['passportNo', 'Passport', true],
+    ['nid', 'NID', true], ['dob', 'Date of Birth', true], ['applicationId', 'Application ID', true],
+    ['phone', 'Phone No', true], ['email', 'Email Address'], ['registrationDate', 'Web Registration Date', true],
   ];
   const analyzeValue = (d, k) => (k === 'phone' ? d.phone || d.mobile || '' : d[k] || '');
 
-  // Web registrations stay valid for 30 days.
+  // ---------- web registration validity ----------
+  // A web registration stays valid for 30 days. What matters is whether it is still
+  // valid on the applicant's IVAC slot date, so every registration is checked against
+  // the first slot date that is today or later. The slot dates are fetched each time
+  // the app loads; if that fails the last saved list is used, and with no list at all
+  // registrations are checked against today.
   const REG_VALID_DAYS = 30;
   const REG_WARN_DAYS = 5;
+  const SLOT_DATES_URL = 'https://cdn.jsdelivr.net/gh/asif-iqbal-ju/ivac-slot-date/dates.json';
+  const SLOT_STORE_KEY = 'ivacSlotDates';
+  const DAY_MS = 86400000;
   const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+  const MONTH_NAMES = Object.keys(MONTHS);
   function parseFormDate(s) {
     const m = String(s || '').trim().match(/^(\d{1,2})[-/ ]([A-Za-z]{3})[-/ ](\d{4})$/);
     if (!m) return null;
@@ -906,25 +921,78 @@
     if (mon === undefined) return null;
     return new Date(Number(m[3]), mon, Number(m[1]));
   }
-  /** Returns { age, left, status } for a registration date, or null when the date is unreadable. */
+  const isoToDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+  const formDateOf = (date) => `${String(date.getDate()).padStart(2, '0')}-${MONTH_NAMES[date.getMonth()]}-${date.getFullYear()}`;
+  const shortDateOf = (date) => formDateOf(date).slice(0, 6); // "17-DEC"
+
+  state.slotDates = store.get(SLOT_STORE_KEY, null)?.dates || [];
+  state.slotSource = state.slotDates.length ? 'saved' : 'none'; // live | saved | none
+
+  /** Fetches the IVAC slot dates (called on every app load) and redraws anything showing a status. */
+  async function loadSlotDates() {
+    try {
+      const res = await fetch(SLOT_DATES_URL, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const list = await res.json();
+      const dates = Array.isArray(list) ? list.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+      if (!dates.length) throw new Error('the list is empty');
+      state.slotDates = dates;
+      state.slotSource = 'live';
+      store.set(SLOT_STORE_KEY, { dates, fetchedAt: new Date().toISOString() });
+    } catch (err) {
+      state.slotSource = state.slotDates.length ? 'saved' : 'none';
+      const fallback = state.slotDates.length ? 'using the last saved list' : 'checking registrations against today';
+      toast(`Could not load IVAC slot dates (${err.message}); ${fallback}.`, 'error', 7000);
+    }
+    refreshRegistrationViews();
+  }
+
+  /** The date registrations are checked against: the first slot date that is today or later, else today. */
+  function checkDate() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const next = state.slotDates.map(isoToDate).find((d) => d >= today);
+    return next ? { date: next, slot: true, label: formDateOf(next), short: shortDateOf(next) } : { date: today, slot: false, label: 'today', short: 'today' };
+  }
+
+  /** Returns { age, left, status, ref } for a registration date (days counted up to the check date), or null when unreadable. */
   function registrationStatus(dateStr) {
     const d = parseFormDate(dateStr);
     if (!d) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const age = Math.floor((today - d) / 86400000);
+    const ref = checkDate();
+    const age = Math.round((ref.date - d) / DAY_MS);
     const left = REG_VALID_DAYS - age;
     const status = age >= REG_VALID_DAYS ? 'expired' : left < REG_WARN_DAYS ? 'expiring' : 'ok';
-    return { age, left, status };
+    return { age, left, status, ref };
   }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const regTitle = (st) => (st.ref.slot
+    ? `Registered ${plural(st.age, 'day')} before the ${st.ref.label} slot (valid ${REG_VALID_DAYS} days)`
+    : `Registered ${plural(st.age, 'day')} ago (valid ${REG_VALID_DAYS} days)`);
+
   function registrationBadge(st) {
-    if (!st) return '';
+    if (!st || st.status === 'ok') return '';
     if (st.status === 'expired') {
-      const over = st.age - REG_VALID_DAYS;
-      return `<span class="tag diff" title="Registered ${st.age} days ago">${ICONS.x}${over === 0 ? 'Expired today' : `Expired ${over} day${over === 1 ? '' : 's'} ago`}</span>`;
+      const text = st.ref.slot ? `Expired for ${st.ref.short} slot` : st.age === REG_VALID_DAYS ? 'Expired today' : `Expired ${plural(st.age - REG_VALID_DAYS, 'day')} ago`;
+      return `<span class="tag diff" title="${regTitle(st)}">${ICONS.x}${text}</span>`;
     }
-    if (st.status === 'expiring') return `<span class="tag warn" title="Registered ${st.age} days ago">${ICONS.clock}${st.left === 0 ? 'Expires today' : `${st.left} day${st.left === 1 ? '' : 's'} left`}</span>`;
-    return '';
+    const text = st.ref.slot ? `${plural(st.left, 'day')} left on ${st.ref.short}` : `${plural(st.left, 'day')} left`;
+    return `<span class="tag warn" title="${regTitle(st)}">${ICONS.clock}${text}</span>`;
+  }
+
+  /** Summary tag naming the date registrations are checked against. */
+  function checkDateTag() {
+    const ref = checkDate();
+    if (!ref.slot) return `<span class="tag warn" title="IVAC slot dates could not be loaded">${ICONS.clock}Checked against today</span>`;
+    const saved = state.slotSource === 'saved' ? ' (saved list)' : '';
+    return `<span class="tag reason" title="Validity is checked for the next IVAC slot date${saved}">${ICONS.calendar}Checked for ${ref.label} slot${saved}</span>`;
+  }
+
+  /** Redraws the lists whose registration status depends on the check date. */
+  function refreshRegistrationViews() {
+    if (state.analyze) renderAnalyze();
+    if (state.data) renderResults();
+    if (state.search) renderSearch();
   }
 
   $('#analyzePath').value = store.get('analyzePath', '') || store.get('oldPath', '');
@@ -1005,6 +1073,7 @@
     $('#analyzeSummary').innerHTML = `
       <strong>${a.stats.readable.toLocaleString()} applicant${a.stats.readable === 1 ? '' : 's'}</strong>
       <span>from ${a.stats.scanned.toLocaleString()} PDFs · ${fmtMs(a.stats.ms)}${filtered}</span>
+      ${checkDateTag()}
       ${counts.nodate ? `<span class="tag" title="PDFs with no web registration date">${ICONS.warn}${counts.nodate} without a date</span>` : ''}
       ${a.stats.unreadable ? `<span class="tag diff" title="PDFs with no readable form text">${ICONS.warn}${a.stats.unreadable} unreadable</span>` : ''}`;
     $('#analyzeList').innerHTML = list.length ? '' : '<div class="card list-empty">No applicants in this group match.</div>';
@@ -1031,40 +1100,29 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function regDateEditor(r) {
-    const p = esc(r.path);
-    return `
-        <button class="datum-edit" data-act="regdate" data-path="${p}" title="Change this date in the PDF">${ICONS.calendar}</button>
-        <input type="date" class="regdate-input" data-path="${p}" value="${toIsoDate(r.data.registrationDate)}" tabindex="-1" aria-label="New web registration date">`;
-  }
-
+  /** An Analyzer row: same card and boxes as Compare / Search, with the registration status in the header. */
   function analyzeCardHtml(r, i) {
     const d = r.data;
     const fullName = [d.givenName, d.surname].filter(Boolean).join(' ');
-    const reg = registrationStatus(d.registrationDate);
-    const regClass = reg && reg.status !== 'ok' ? reg.status : '';
-    const cells = ANALYZE_COLS.map(([k, label, mono]) => {
-      const v = analyzeValue(d, k);
-      return `
-      <div class="datum ${v ? '' : 'no-value'} ${k === 'registrationDate' ? 'editable ' + regClass : ''}">
-        <div class="datum-label">${label}</div>
-        <div class="datum-value ${mono ? 'mono' : ''}">${v ? esc(v) : '—'}</div>${k === 'registrationDate' ? regDateEditor(r) : ''}
-      </div>`;
-    }).join('');
+    const badges = registrationBadge(registrationStatus(d.registrationDate));
+    // Primary sits right after the name so it is seen first.
+    const primary = PRIMARY_FILE_RE.test(r.name || '') ? ' <span class="file-primary name-primary" title="File name contains --pp">Primary</span>' : '';
     return `
-      <article class="card found ${regClass}" data-row-path="${esc(r.path)}" data-index="${i}">
-        <div class="person">
-          <div class="person-head">
-            ${avatar(fullName)}
-            <div>
-              <div class="person-name">${esc(fullName || 'Unknown name')}</div>
-              <div class="person-meta">Applicant #${i + 1}${d.applicationId ? ' · ' + esc(d.applicationId) : ''}</div>
+      <article class="card search-result" data-row-path="${esc(r.path)}" data-index="${i}">
+        <div class="matches">
+          <div class="match">
+            <div class="match-top">
+              ${avatar(fullName)}
+              <div class="match-info">
+                <div class="match-name">${esc(fullName || 'Unknown name')}${primary}</div>
+                <div class="match-sub">${esc([`Applicant #${i + 1}`, d.gender, r.relFolder && r.relFolder !== '.' ? r.relFolder : ''].filter(Boolean).join(' · '))}</div>
+              </div>
+              ${badges ? `<div class="card-badges">${badges}</div>` : ''}
             </div>
+            ${fieldsHtml(d, { editPath: r.path })}
+            ${fileRow(r)}
           </div>
-          ${registrationBadge(reg) ? `<div class="tags">${registrationBadge(reg)}</div>` : ''}
-          ${fileRow(r)}
         </div>
-        <div class="found-data"><div class="data-grid">${cells}</div></div>
       </article>`;
   }
 

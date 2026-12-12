@@ -296,7 +296,7 @@ app.get('/api/search', async (req, res) => {
 
 // ---------- analyze (Server-Sent Events) ----------
 
-const ANALYZE_FIELDS = ['givenName', 'surname', 'applicationId', 'nid', 'phone', 'mobile', 'email', 'registrationDate'];
+const ANALYZE_FIELDS = ['givenName', 'surname', 'passportNo', 'nid', 'dob', 'gender', 'applicationId', 'phone', 'mobile', 'email', 'registrationDate'];
 
 app.get('/api/analyze', async (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -583,7 +583,7 @@ app.post('/api/cache/clear', async (_req, res) => {
 function listen(port) {
   const server = app.listen(port, HOST, () => {
     const url = `http://localhost:${port}`;
-    console.log(`\n  ✔ Old BDG Finder is running at ${url}\n`);
+    console.log(`\n  ✔ Ivac BGD Scanner is running at ${url}\n`);
     if (!process.env.NO_OPEN) {
       const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
       spawn(opener, [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();

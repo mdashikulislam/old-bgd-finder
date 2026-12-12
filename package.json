@@ -1,5 +1,5 @@
 {
-  "name": "old-bdg-finder",
+  "name": "ivac-bgd-scanner",
   "version": "1.0.0",
   "description": "Scan folders of visa-application PDFs and find applicants that already exist in an older archive.",
   "type": "module",

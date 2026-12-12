@@ -1,4 +1,4 @@
-# Old BDG Finder
+# Ivac BGD Scanner
 
 Scan a folder of **new** visa-application PDFs and find every applicant who already appears in an **old** archive folder. Sub-folders are scanned at any depth. There is no database: all processing happens locally.
 
