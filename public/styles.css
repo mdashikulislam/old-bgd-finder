@@ -108,6 +108,18 @@ input { font: inherit; color: inherit; }
 .brand h1 { font-size: 17px; margin: 0; font-weight: 750; letter-spacing: -0.02em; }
 .brand p { margin: 0; font-size: 12.5px; color: var(--muted); }
 .topbar-actions { display: flex; gap: 8px; }
+.slot-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); background: var(--primary-soft);
+  color: var(--primary); font-size: 12.5px; white-space: nowrap;
+}
+.slot-chip[hidden] { display: none; }
+.slot-chip svg { width: 15px; height: 15px; flex: none; }
+.slot-chip-label { color: var(--text-2); font-weight: 600; }
+.slot-chip strong { font-family: var(--mono); font-weight: 700; letter-spacing: 0.02em; }
+.slot-chip-when { padding: 2px 7px; border-radius: 6px; background: var(--surface-solid); color: var(--text-2); font-weight: 600; font-size: 11.5px; }
+.slot-chip.today { border-color: color-mix(in srgb, var(--green) 45%, transparent); background: var(--green-soft); color: var(--green); }
+.slot-chip.none { border-color: color-mix(in srgb, var(--amber) 50%, transparent); background: var(--amber-soft); color: color-mix(in srgb, var(--amber) 70%, var(--text)); }
 
 .icon-btn {
   width: 38px; height: 38px;
@@ -849,6 +861,7 @@ mark { background: color-mix(in srgb, var(--amber) 40%, transparent); color: inh
 }
 @media (max-width: 760px) {
   .topbar, .container { padding-left: 16px; padding-right: 16px; }
+  .slot-chip-label, .slot-chip-when { display: none; }
   .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } /* 4 tabs do not fit on one phone row */
   .mode { padding: 0 8px; font-size: 12.5px; }
   .dup-items, .dup-items.cols-2, .dup-items.cols-3 { grid-template-columns: minmax(0, 1fr); }

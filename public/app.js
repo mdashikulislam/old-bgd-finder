@@ -181,7 +181,7 @@
 
   // ---------- setup ----------
   // Slot dates decide registration validity; fetch them fresh on every load (see loadSlotDates).
-  setTimeout(() => loadSlotDates(), 0);
+  setTimeout(() => { renderSlotChip(); loadSlotDates(); }, 0);
   $('#newPath').value = store.get('newPath', '');
   $('#oldPath').value = store.get('oldPath', '');
   ['newPath', 'oldPath'].forEach((id) => $('#' + id).addEventListener('change', (e) => store.set(id, e.target.value.trim())));
@@ -988,8 +988,29 @@
     return `<span class="tag reason" title="Validity is checked for the next IVAC slot date${saved}">${ICONS.calendar}Checked for ${ref.label} slot${saved}</span>`;
   }
 
+  /** Header chip: the next IVAC slot date that registrations are checked against. */
+  function renderSlotChip() {
+    const chip = $('#slotChip');
+    const ref = checkDate();
+    chip.hidden = false;
+    if (!ref.slot) {
+      chip.className = 'slot-chip none';
+      chip.title = 'IVAC slot dates could not be loaded, so registrations are checked against today.';
+      chip.innerHTML = `${ICONS.calendar}<span>No slot dates</span>`;
+      return;
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((ref.date - today) / DAY_MS);
+    const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+    chip.className = `slot-chip ${days === 0 ? 'today' : ''}`;
+    chip.title = `Web registrations are checked for this IVAC slot date${state.slotSource === 'saved' ? ' (from the last saved list; the live list could not be loaded)' : ''}.`;
+    chip.innerHTML = `${ICONS.calendar}<span class="slot-chip-label">Next slot</span><strong>${ref.label}</strong><span class="slot-chip-when">${when}</span>`;
+  }
+
   /** Redraws the lists whose registration status depends on the check date. */
   function refreshRegistrationViews() {
+    renderSlotChip();
     if (state.analyze) renderAnalyze();
     if (state.data) renderResults();
     if (state.search) renderSearch();
