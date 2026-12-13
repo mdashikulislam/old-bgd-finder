@@ -17,24 +17,27 @@ const releases = [{
 const fetchImpl = async () => new Response(JSON.stringify(releases));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function setup(t, testing, state = { scanRunning: false }) {
+async function setup(t, testing, state = { scanRunning: false }, { mandatory = false, fetch: fetchReleases = fetchImpl } = {}) {
   const dir = tempDir(t);
   let settings = {};
   const db = { getSettings: () => settings, close() {}, file: path.join(dir, 'app.db') };
   const exits = [];
   const updater = createUpdater({
-    db, location: { dataDir: dir }, lifecycle: { onStop() {} }, enabled: true, fetchImpl,
+    db, location: { dataDir: dir }, lifecycle: { onStop() {} }, enabled: true, mandatory, fetchImpl: fetchReleases,
     exit: (code) => exits.push(code), testing: { blocker: null, exe: path.join(dir, 'prog'), ...testing },
   });
   updater.setPort(4999);
   updater.setReleaseServer(async () => {});
   const app = express();
   app.use(updater.routes(state));
+  app.get('/api/analyze', (_req, res) => res.json({ ok: true })); // stands for the app's other routes
+  app.get('/api/settings', (_req, res) => res.json({ theme: 'dark' }));
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (p, method = 'GET') => (await fetch(base + p, { method })).json();
-  return { dir, updater, call, exits, state, setSettings: (s) => { settings = s; } };
+  const statusOf = async (p, method = 'GET') => (await fetch(base + p, { method })).status;
+  return { dir, updater, call, statusOf, exits, state, setSettings: (s) => { settings = s; } };
 }
 
 test('installs: download, then switch on the same port, then exit', async (t) => {
@@ -91,11 +94,49 @@ test('the outcome of the last update is shown once after a restart', async (t) =
   assert.equal(fs.existsSync(path.join(dir, 'update-state.json')), false);
 });
 
-test('GitHub errors are kept as a short reason; settings choose test versions', async (t) => {
-  const { call, setSettings, updater } = await setup(t, {});
-  setSettings({ betaUpdates: true, updateCheck: false });
+test('settings choose test versions; automatic checks cannot be turned off', async (t) => {
+  const { call, setSettings } = await setup(t, {});
+  setSettings({ betaUpdates: true, updateCheck: false }); // updateCheck from an older page is ignored
   const s = await call('/api/update/status');
   assert.equal(s.beta, true);
-  assert.equal(s.automatic, false);
-  updater.start(); // timers are unref'd; automatic checks are off here
+  assert.equal(s.automatic, true);
+});
+
+test('mandatory: a newer release locks the app until it is installed', async (t) => {
+  const { call, statusOf } = await setup(t, {}, undefined, { mandatory: true });
+  assert.equal(await statusOf('/api/analyze'), 200, 'usable before anything newer is known');
+  const s = await call('/api/update/check', 'POST');
+  assert.equal(s.mandatory, true);
+  assert.equal(s.required, true);
+  assert.equal(await statusOf('/api/analyze'), 426);
+  const refused = await call('/api/analyze');
+  assert.equal(refused.updateRequired, true);
+  assert.match(refused.error, /Update required: install version 50\.0\.0/);
+  assert.equal(await statusOf('/api/update/status'), 200, 'the update screen still works');
+  assert.equal(await statusOf('/api/settings'), 200, 'the theme still loads');
+});
+
+test('mandatory: a copy that cannot replace itself is locked too, with a download', async (t) => {
+  const { call, statusOf } = await setup(t, { blocker: 'The program folder is read-only.' }, undefined, { mandatory: true });
+  const s = await call('/api/update/check', 'POST');
+  assert.equal(s.required, true);
+  assert.equal(s.canInstall, false);
+  assert.match(s.latest.pageUrl, /^https:\/\//);
+  assert.equal(await statusOf('/api/analyze'), 426);
+});
+
+test('mandatory: never locks without a build for this system, when offline, or in development', async (t) => {
+  const noBuild = [{ ...releases[0], assets: [] }];
+  const cases = [
+    { name: 'release without this build', options: { mandatory: true, fetch: async () => new Response(JSON.stringify(noBuild)) } },
+    { name: 'GitHub unreachable', options: { mandatory: true, fetch: async () => { throw new TypeError('fetch failed'); } } },
+    { name: 'GitHub rate limit', options: { mandatory: true, fetch: async () => new Response('{}', { status: 403 }) } },
+    { name: 'development copy', options: { mandatory: false } },
+  ];
+  for (const { name, options } of cases) {
+    const { call, statusOf } = await setup(t, {}, undefined, options);
+    const s = await call('/api/update/check', 'POST');
+    assert.equal(s.required, false, name);
+    assert.equal(await statusOf('/api/analyze'), 200, name);
+  }
 });

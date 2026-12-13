@@ -158,7 +158,11 @@
   };
 
   // ---------- toasts ----------
+  // Requests refused because an update is required (HTTP 426): the update screen
+  // (updates.js) already says so, so these errors are not shown again.
+  const UPDATE_REQUIRED_ERROR = /Update required|\(426\)/;
   function toast(msg, type = 'info', ms = 3800) {
+    if (type === 'error' && UPDATE_REQUIRED_ERROR.test(msg)) return;
     const el = document.createElement('div');
     el.className = `toast ${type}`;
     el.innerHTML = `<div>${esc(msg)}</div>`;

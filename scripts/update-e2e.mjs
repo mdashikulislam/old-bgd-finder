@@ -4,7 +4,8 @@
 //   node scripts/update-e2e.mjs <old program> <new program>
 //
 // The new program must report a higher version (build it with BGD_BUILD_VERSION).
-// Checks: the old copy finds the update, downloads and verifies it, backs up
+// Checks: the old copy finds the update and locks itself (updates are mandatory),
+// downloads and verifies it, backs up
 // the database, swaps the program file and restarts as the new version on the
 // same port, the new version reports the update once, and Quit stops it.
 
@@ -117,6 +118,9 @@ async function main() {
   const status = await api('/api/update/check', 'POST');
   check(status.available && status.latest?.version === newInfo.version, `finds ${newInfo.version}`);
   check(status.canInstall === true, `can install it${status.blocker ? ` (blocker: ${status.blocker})` : ''}`);
+  const browse = await fetch(`${base}/api/browse?path=${encodeURIComponent(tmp)}`);
+  check(status.required === true && browse.status === 426, 'the update is required: the rest of the app is locked');
+  check((await fetch(`${base}/api/settings`)).ok, 'settings still load while locked');
 
   const started = await api('/api/update/install', 'POST');
   check(started.ok === true, `install starts${started.error ? ` (${started.error})` : ''}`);
@@ -137,6 +141,7 @@ async function main() {
   const after = await api('/api/update/status');
   check(after.outcome?.to === newInfo.version && !after.outcome?.failed, 'the new version reports the update');
   check(after.available === false || after.latest === null, 'no further update is offered');
+  check((await fetch(`${base}/api/browse?path=${encodeURIComponent(tmp)}`)).ok, 'the new version is unlocked');
 
   await api('/api/shutdown', 'POST').catch(() => {});
   const down = await waitFor(async () => {
