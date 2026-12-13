@@ -128,6 +128,9 @@ async function main() {
   check(Boolean(updated), `the new version ${newInfo.version} answers on the same port`);
   check(Boolean(updated) && updated.pid !== oldProcess.pid, 'it is a new process');
   check(await waitFor(() => oldExited, 30_000), 'the old process exited');
+  await sleep(2000); // Windows kills a plain child a moment after its parent exits
+  const stillUp = await api('/api/health').catch(() => null);
+  check(stillUp?.pid === updated?.pid, 'the new version keeps running after the old one exits');
   check(sha256(exe) === sha256(newArg), 'the program file is the new version');
   check(fs.existsSync(path.join(dataDir, 'update-backups')) && fs.readdirSync(path.join(dataDir, 'update-backups')).length === 1, 'the database was backed up first');
 

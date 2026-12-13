@@ -16,7 +16,7 @@ The app opens in your browser at http://localhost:4321. It only answers on this 
 
 - **Stop it**: Settings (gear button) → **Quit Ivac BGD Scanner**. On Windows and Linux, closing the black window also stops it. Starting it again while it is already running just opens the browser tab.
 - **Your data**: on Windows and Linux it is kept in the `database` folder next to the program, so the whole folder can live on a USB stick. If that folder cannot be written (for example in Program Files), it goes to your user folder instead (`%LOCALAPPDATA%\IvacBGDScanner` or `~/.local/share/ivac-bgd-scanner`). On a Mac it is in `~/Library/Application Support/IvacBGDScanner`. Settings shows the folder in use.
-- **Updates**: the app checks the Releases page once a day and shows a bar when a newer version is out. **Update now** downloads it, checks its signature and checksum, backs up the database, and restarts into the new version; if the new version does not start, the old one comes back with your data. Turn off the check, or opt into test (beta) versions, in Settings. Logs are in the `logs` folder inside the data folder.
+- **Updates**: the app checks the Releases page once a day and shows a bar when a newer version is out. **Update now** downloads it, checks its signature and checksum, backs up the database, and restarts into the new version (on Windows it opens in a new window; close that window to stop it); if the new version does not start, the old one comes back with your data. Turn off the check, or opt into test (beta) versions, in Settings. Logs are in the `logs` folder inside the data folder.
 - The programs are not code-signed yet, which is why Windows and macOS warn the first time.
 
 ## Run from source (developers)

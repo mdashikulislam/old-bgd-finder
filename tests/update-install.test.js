@@ -85,25 +85,25 @@ function fakeDb(dir, schema = 4) {
   return { file, schemaVersion: () => schema, backupTo: (target) => { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(file, target); return target; } };
 }
 
-function fakeSpawn() {
+function fakeLaunch() {
   const started = [];
-  const spawnImpl = (cmd, args) => {
+  const launch = async (cmd, args) => {
     const child = Object.assign(new EventEmitter(), { kill() { this.killed = true; }, unref() {} });
     started.push({ cmd, args, child });
     return child;
   };
-  return { started, spawnImpl };
+  return { started, launch };
 }
 
 test('switching: backs up, swaps the files and starts the new version on the same port', async (t) => {
   const { dir, exe, files } = program(t);
   fs.writeFileSync(files.next, 'NEW PROGRAM');
   const db = fakeDb(dir);
-  const { started, spawnImpl } = fakeSpawn();
+  const { started, launch } = fakeLaunch();
   let released = false;
   const result = await switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 4321, db, dataDir: dir,
-    release: async () => { released = true; }, spawnImpl, waitFor: async (port, version) => port === 4321 && version === '1.1.0',
+    release: async () => { released = true; }, launch, waitFor: async (port, version) => port === 4321 && version === '1.1.0',
   });
   assert.deepEqual(result, { ok: true });
   assert.equal(released, true);
@@ -118,11 +118,11 @@ test('switching: when the new version never answers, the old program and data co
   const { dir, exe, files } = program(t);
   fs.writeFileSync(files.next, 'NEW PROGRAM');
   const db = fakeDb(dir, 4);
-  const { started, spawnImpl } = fakeSpawn();
+  const { started, launch } = fakeLaunch();
   const result = await switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 4321, db, dataDir: dir,
     release: async () => fs.writeFileSync(db.file, 'DATA CHANGED BY NEW VERSION'),
-    spawnImpl, waitFor: async () => false, readSchema: () => 5, // the new version upgraded the database
+    launch, waitFor: async () => false, readSchema: () => 5, // the new version upgraded the database
   });
   assert.deepEqual(result, { ok: false });
   assert.equal(fs.readFileSync(exe, 'utf8'), 'OLD PROGRAM');
@@ -140,7 +140,7 @@ test('switching back keeps the data when the new version did not change its form
   const db = fakeDb(dir, 4);
   await switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 1, db, dataDir: dir,
-    release: async () => fs.writeFileSync(db.file, 'NEWER DATA'), spawnImpl: fakeSpawn().spawnImpl, waitFor: async () => false, readSchema: () => 4,
+    release: async () => fs.writeFileSync(db.file, 'NEWER DATA'), launch: fakeLaunch().launch, waitFor: async () => false, readSchema: () => 4,
   });
   assert.equal(fs.readFileSync(db.file, 'utf8'), 'NEWER DATA');
 });
@@ -176,7 +176,7 @@ test('switching stops before changing anything when the checked program was repl
   fs.writeFileSync(files.next, 'SWAPPED BY SOMEONE');
   await assert.rejects(switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 1, db: fakeDb(dir), dataDir: dir, expectedSha256: sha(Buffer.from('NEW PROGRAM')),
-    release: async () => { throw new Error('must not be called'); }, spawnImpl: fakeSpawn().spawnImpl, waitFor: async () => true,
+    release: async () => { throw new Error('must not be called'); }, launch: fakeLaunch().launch, waitFor: async () => true,
   }), /changed after it was checked/);
   assert.equal(fs.readFileSync(exe, 'utf8'), 'OLD PROGRAM');
 });
@@ -186,7 +186,7 @@ test('switching: if the new file cannot be moved into place, the old program sta
   // no .new file: the second rename fails
   await assert.rejects(switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 1, db: fakeDb(dir), dataDir: dir,
-    release: async () => {}, spawnImpl: fakeSpawn().spawnImpl, waitFor: async () => true,
+    release: async () => {}, launch: fakeLaunch().launch, waitFor: async () => true,
   }));
   assert.equal(fs.readFileSync(exe, 'utf8'), 'OLD PROGRAM');
   assert.equal(fs.existsSync(files.old), false);
@@ -196,10 +196,10 @@ test('switching: an error after the server stopped still ends with the old progr
   t.mock.method(console, 'error', () => {});
   const { dir, exe, files } = program(t);
   fs.writeFileSync(files.next, 'NEW PROGRAM');
-  const { started, spawnImpl } = fakeSpawn();
+  const { started, launch } = fakeLaunch();
   const result = await switchAndRestart({
     exe, versions: { from: '1.0.0', to: '1.1.0' }, port: 7, db: fakeDb(dir), dataDir: dir,
-    release: async () => { throw new Error('could not close'); }, spawnImpl, waitFor: async () => true,
+    release: async () => { throw new Error('could not close'); }, launch, waitFor: async () => true,
   });
   assert.deepEqual(result, { ok: false });
   assert.equal(started.length, 1);
