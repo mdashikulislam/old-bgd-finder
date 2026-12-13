@@ -170,7 +170,10 @@ async function main() {
   if (PLATFORM === 'win32') {
     fs.copyFileSync(program, path.join(stage, PROGRAM_NAME));
     fs.writeFileSync(path.join(stage, 'README.txt'), readme().replace(/\n/g, '\r\n'));
-    run('tar', ['-a', '-c', '-f', path.join(OUT, `${BASE}.zip`), '-C', stage, PROGRAM_NAME, 'README.txt']);
+    // Windows' own tar.exe makes zip files. Git Bash puts GNU tar first on PATH, which cannot
+    // make zips and reads "D:\\..." as a network address, so call the system one by its full path.
+    const windowsTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    run(windowsTar, ['-a', '-c', '-f', path.join(OUT, `${BASE}.zip`), '-C', stage, PROGRAM_NAME, 'README.txt']);
   } else if (PLATFORM === 'darwin') {
     const app = path.join(stage, 'IvacBGDScanner.app', 'Contents');
     fs.mkdirSync(path.join(app, 'MacOS'), { recursive: true });
