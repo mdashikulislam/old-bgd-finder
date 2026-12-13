@@ -125,6 +125,7 @@
       note: `Example: Rahim.pdf becomes Rahim${primaryMark()}.pdf. Files marked with an earlier mark stop showing as Primary.`,
       confirmText: 'Save',
       icon: ICONS.edit,
+      extra: window.IvacUpdates?.settingsSection(), // version, updates and Quit (updates.js)
       onSubmit: async (mark) => {
         const problem = primaryMarkProblem(mark);
         if (problem) throw new Error(problem);
@@ -157,7 +158,11 @@
   };
 
   // ---------- toasts ----------
+  // Requests refused because an update is required (HTTP 426): the update screen
+  // (updates.js) already says so, so these errors are not shown again.
+  const UPDATE_REQUIRED_ERROR = /Update required|\(426\)/;
   function toast(msg, type = 'info', ms = 3800) {
+    if (type === 'error' && UPDATE_REQUIRED_ERROR.test(msg)) return;
     const el = document.createElement('div');
     el.className = `toast ${type}`;
     el.innerHTML = `<div>${esc(msg)}</div>`;
@@ -180,7 +185,7 @@
    *           onSubmit?: (value: string) => Promise<unknown> }} opts
    * @typedef {{ label: string, value: string, file?: string }} ChangeSide
    */
-  function openDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn, change = null, input = null, onSubmit = null }) {
+  function openDialog({ title, message = '', details = [], note = '', confirmText = 'OK', cancelText = 'Cancel', tone = 'primary', icon = ICONS.warn, change = null, input = null, onSubmit = null, extra = null }) {
     return new Promise((resolve) => {
       const lastFocus = document.activeElement;
       const el = document.createElement('div');
@@ -213,6 +218,7 @@
           </div>
         </form>`;
 
+      if (extra) el.querySelector('.confirm-text').append(extra); // e.g. the Updates section of Settings
       const form = el.querySelector('form');
       const textBox = el.querySelector('.dialog-field input');
       const errorBox = el.querySelector('.dialog-error');

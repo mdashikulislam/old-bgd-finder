@@ -1,0 +1,71 @@
+/* New-version bar, update progress, and the Updates / App part of Settings (updates.js). */
+
+.update-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.update-bar > span { flex: 1 1 240px; min-width: 0; }
+.update-bar a.btn { text-decoration: none; }
+.update-bar.is-ok { background: var(--green-soft); }
+.update-bar.is-warn { background: var(--amber-soft); }
+.update-bar-close {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.update-bar-close:hover { background: var(--surface-2); color: var(--text); }
+
+.update-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 10, 20, 0.55);
+  backdrop-filter: blur(6px);
+}
+.update-card { max-width: 420px; padding: 24px; }
+.update-card h3 { margin: 0 0 8px; font-size: 16px; }
+.update-card p { margin: 0 0 12px; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+.update-card .update-hint { color: var(--muted); font-size: 12.5px; }
+.update-progress { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.update-progress span { display: block; height: 100%; background: var(--primary); transition: width 0.3s ease; }
+.update-card .update-error { color: var(--red); }
+.update-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.update-actions a.btn { text-decoration: none; }
+
+.settings-extra { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.settings-extra h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.settings-extra h4:first-child { margin-top: 0; }
+.settings-line { margin: 4px 0; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.settings-line code { font-family: var(--mono); font-size: 12px; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.settings-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.settings-check input { width: 16px; height: 16px; accent-color: var(--primary); }
+
+@media (max-width: 760px) {
+  .update-bar { margin-bottom: 12px; }
+  .update-bar .btn { flex: 1 1 auto; }
+}
+
+/* The Settings popup is taller than a small screen: its body scrolls, the buttons stay visible. */
+.confirm-card:has(.settings-extra) { display: flex; flex-direction: column; }
+.confirm-card:has(.settings-extra) .confirm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.confirm-card:has(.settings-extra) .confirm-foot { flex: none; }

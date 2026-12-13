@@ -49,3 +49,6 @@ desktop.ini
 # Temp
 tmp/
 *.tmp
+
+# Build output (scripts/build.mjs)
+dist/

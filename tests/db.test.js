@@ -92,7 +92,12 @@ test('upgrade from the earlier .cache/app.db (still open elsewhere): slot dates 
   assert.equal(db.migration.slotDates, 3);
   assert.deepEqual(db.getSlotDates().dates, ['2026-12-17', '2026-12-20', '2026-12-24']);
   assert.deepEqual(db.getSettings(), {}, 'settings come from the browser, not the old database');
-  assert.ok(!fs.existsSync(cache));
+  if (process.platform === 'win32') {
+    // Windows will not delete a file that was open during the import: it is left and reported.
+    assert.ok(db.migration.left.includes('app.db'));
+  } else {
+    assert.ok(!fs.existsSync(cache));
+  }
   db.close();
   assert.deepEqual(tablesOf(db.file), CURRENT_TABLES);
 });
