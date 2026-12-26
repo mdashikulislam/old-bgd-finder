@@ -624,6 +624,8 @@
     { label: 'Phone', key: 'phone', cmp: 'Phone', rule: 'phone', mono: true, edit: 'text', inputmode: 'tel', sync: true },
     { label: 'Email', key: 'email', cmp: 'Email', rule: 'email', mono: true, edit: 'text', inputmode: 'email', sync: true },
     { label: 'Web Registration Date', key: 'registrationDate', mono: true, regdate: true },
+    // No `cmp`: a new trip has a new date, so a difference is not a warning.
+    { label: 'Date of Journey', key: 'journeyDate', mono: true, edit: 'date', journey: true },
   ];
   const fieldDef = (key) => PERSON_FIELDS.find((f) => f.key === key);
 
@@ -638,7 +640,6 @@
 
   /** Short status line under a registration date; the full sentence is its tooltip (regTitle). */
   function registrationNote(st) {
-    if (!st) return '';
     const over = st.age - REG_VALID_DAYS;
     if (st.status === 'ok') return `Valid · ${plural(st.left, 'day')} left`;
     if (st.status === 'expiring') return `${plural(st.left, 'day')} left`;
@@ -649,6 +650,24 @@
     if (sinceExpiry > 0) return `Expired ${plural(sinceExpiry, 'day')} ago`;
     if (sinceExpiry === 0) return 'Expired today';
     return sinceExpiry === -1 ? 'Expires tomorrow' : `Expires in ${plural(-sinceExpiry, 'day')}`;
+  }
+
+  /**
+   * What the date boxes add to their value: { className, note, title }.
+   * A registration date shows its validity; a journey date turns red when it is
+   * before the next slot (the trip would start before the visa appointment).
+   */
+  function dateHint(f, v) {
+    if (f.regdate) {
+      const st = registrationStatus(v);
+      return st && { className: st.status === 'ok' ? 'valid' : st.status, note: registrationNote(st), title: regTitle(st) };
+    }
+    const early = f.journey ? daysBeforeSlot(v) : 0;
+    if (early <= 0) return null;
+    const { slot, label } = checkDate();
+    return slot
+      ? { className: 'expired', note: `${plural(early, 'day')} before next slot`, title: `The journey date is before the ${label} slot` }
+      : { className: 'expired', note: `Passed ${plural(early, 'day')} ago`, title: 'The journey date has passed' };
   }
 
   /** The edit control for a tile: a calendar for dates, a pencil for text, nothing for read-only fields. */
@@ -704,9 +723,7 @@
       const m = match;
       const state = tileState(f, m);
       const hit = !!search && search.hits.has(f.key) && !!v;
-      const reg = f.regdate ? registrationStatus(v) : null;
-      const regClass = reg ? (reg.status === 'ok' ? 'valid' : reg.status) : '';
-      const note = registrationNote(reg);
+      const hint = dateHint(f, v);
       const icon = state === 'diff' ? ICONS.x : state ? ICONS.check : '';
       const title = state ? ` title="${TILE_TITLES[state]}"` : '';
       // Long emails wrap after the "@" rather than mid-word; search hits get the matched text marked.
@@ -716,9 +733,9 @@
       const syncBtn = syncButton(f, v, editPath, syncFrom);
       const actions = copyBtn || syncBtn || editBtn ? `<div class="kv-actions">${copyBtn}${syncBtn}${editBtn}</div>` : '';
       return `
-        <div class="kv ${v ? '' : 'no-value'} ${state} ${regClass} ${hit ? 'hit' : ''}"${title}>
+        <div class="kv ${v ? '' : 'no-value'} ${state} ${hint?.className || ''} ${hit ? 'hit' : ''}"${title}>
           <div class="kv-head"><div class="kv-label">${icon}${f.label}</div>${actions}</div>
-          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${note ? `<div class="kv-note" title="${regTitle(reg)}">${note}</div>` : ''}
+          <div class="kv-value ${f.mono ? 'mono' : ''}">${shown}</div>${hint ? `<div class="kv-note" title="${hint.title}">${hint.note}</div>` : ''}
         </div>`;
     }).join('');
     return `<div class="kv-grid">${tiles}</div>`;
@@ -865,16 +882,28 @@
   $('#searchPath').value = store.get('searchPath', '') || store.get('oldPath', '');
   $('#searchPath').addEventListener('change', (e) => store.set('searchPath', e.target.value.trim()));
 
+  // Icon paths for the "Look in" choices, by search field key.
+  const FIELD_ICONS = {
+    any: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+    passport: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M9 17h6"/>',
+    nid: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.6 1.7-2 3-2s2.400.4 3 2M14.500 10H18M14.500 14H18"/>',
+    givenName: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/>',
+    surname: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 19.500c.7-3.500 3.200-5 6.500-5s5.800 1.500 6.500 5M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.900c2 .7 3.100 2.300 3.500 4.600"/>',
+    email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+    mobile: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.500h2"/>',
+    appId: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/>',
+  };
   function renderFieldChips() {
     $('#fieldChips').innerHTML = (state.searchFields || []).map((f) => `
-      <button class="chip ${state.searchField === f.key ? 'on' : ''}" data-field="${f.key}">
-        <span class="dot"></span>${esc(f.label)}
+      <button class="segment ${state.searchField === f.key ? 'on' : ''}" data-field="${f.key}" aria-pressed="${state.searchField === f.key}">
+        <span class="segment-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${FIELD_ICONS[f.key] || FIELD_ICONS.any}</svg></span>
+        ${esc(f.label)}
       </button>`).join('');
   }
   $('#fieldChips').addEventListener('click', (e) => {
-    const chip = e.target.closest('.chip');
-    if (!chip) return;
-    state.searchField = chip.dataset.field;
+    const segment = e.target.closest('.segment');
+    if (!segment) return;
+    state.searchField = segment.dataset.field;
     store.set('searchField', state.searchField);
     renderFieldChips();
     $('#searchQuery').focus();
@@ -1008,6 +1037,7 @@
     ['givenName', 'Given Name'], ['surname', 'Surname'], ['passportNo', 'Passport', true],
     ['nid', 'NID', true], ['dob', 'Date of Birth', true], ['applicationId', 'Application ID', true],
     ['phone', 'Phone No', true], ['email', 'Email Address'], ['registrationDate', 'Web Registration Date', true],
+    ['journeyDate', 'Date of Journey', true],
   ];
   const analyzeValue = (d, k) => (k === 'phone' ? d.phone || d.mobile || '' : d[k] || '');
 
@@ -1074,6 +1104,11 @@
     const left = REG_VALID_DAYS - age;
     const status = age >= REG_VALID_DAYS ? 'expired' : left < REG_WARN_DAYS ? 'expiring' : 'ok';
     return { age, left, status, ref };
+  }
+  /** Days a journey date falls before the check date; 0 or less when it is on or after it, or unreadable. */
+  function daysBeforeSlot(dateStr) {
+    const d = parseFormDate(dateStr);
+    return d ? Math.round((checkDate().date - d) / DAY_MS) : 0;
   }
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const regTitle = (st) => (st.ref.slot

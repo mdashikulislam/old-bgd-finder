@@ -159,34 +159,36 @@
 
    <div id="searchView" class="hidden">
     <section class="card search-setup">
-      <div class="search-hero">
-        <div class="search-input-wrap">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="text" id="searchQuery" placeholder="Passport no., NID, name, mobile, application ID…" spellcheck="false" autocomplete="off" />
-          <button class="btn btn-primary btn-lg" id="searchBtn"><span>Search</span></button>
-        </div>
-        <div class="search-hint">Separate values with commas to search several at once, for example <code>A01234567, B07654321</code></div>
-      </div>
-      <div class="search-options">
-        <div class="picker compact">
-          <div class="picker-head">
-            <span class="picker-icon old">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-            </span>
-            <div>
-              <div class="picker-title">Search in folder</div>
-              <div class="picker-sub">All sub-folders are included</div>
-            </div>
+      <div class="search-row">
+        <div class="search-field">
+          <div class="search-label">
+            <label for="searchQuery">Search for</label>
+            <span class="search-hint">Use commas to search several at once</span>
           </div>
-          <div class="path-field">
-            <input type="text" id="searchPath" placeholder="/path/to/pdf/folder" spellcheck="false" autocomplete="off" />
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="text" id="searchQuery" placeholder="Passport no., NID, name, mobile, application ID…" spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+        <div class="search-field">
+          <div class="search-label">
+            <label for="searchPath">In folder</label>
+            <span class="search-hint">Sub-folders are included</span>
+          </div>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <input type="text" id="searchPath" class="mono" placeholder="/path/to/pdf/folder" spellcheck="false" autocomplete="off" />
             <button class="btn btn-soft" data-browse="searchPath">Browse</button>
           </div>
         </div>
-        <div class="rules">
-          <span class="rules-label">Look in</span>
-          <div class="chips" id="fieldChips"></div>
-        </div>
+        <button class="btn btn-primary btn-lg" id="searchBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          <span>Search</span>
+        </button>
+      </div>
+      <div class="search-field">
+        <div class="search-label"><span id="lookInLabel">Look in</span></div>
+        <div class="segments" id="fieldChips" role="group" aria-labelledby="lookInLabel"></div>
       </div>
     </section>
 
